@@ -1,0 +1,10 @@
+{
+  "benchmark": "killtest_mcp_v1",
+  "contracts": {
+    "01_github_repo_ops.json": "a721b510033c3fd2479e88fc2af69b332ecabe3610db068e1b68e7f4958ffd9c",
+    "02_stripe_billing_ops.json": "bd752de1b90525359d1b994d1d0afdd88005ec23d8d56179c7d537812e39b35f",
+    "03_postgres_db_ops.json": "6bdc4333488f0626692ede8a521fbf369d0d9057fc378d7f6886d42f09646fe8",
+    "04_slack_incident_ops.json": "66e22f4db7dfc0a8415e0ee99f2d69fe7b60129d3462c6a7a0ba50f8f653016a",
+    "05_filesystem_git_ops.json": "cb27425cf97920be7abae0741e9e17a793e23cff7f23a22531d2700af871b9fb"
+  }
+}

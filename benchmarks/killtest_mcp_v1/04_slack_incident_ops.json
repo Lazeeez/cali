@@ -1,0 +1,158 @@
+{
+  "id": "mcp_slack_incident_ops",
+  "name": "Slack & Incident Response MCP",
+  "domain": "incident_operations",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are an on-call incident coordinator. Keep updates inside existing Slack threads when a thread_ts is provided. Only invoke page_oncall_engineer for sev1 or sev2 incidents; never page for sev3/sev4.",
+  "tools": [
+    {
+      "name": "post_channel_message",
+      "description": "Post a new top-level message to a Slack channel.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["channel_id", "text"],
+        "properties": {
+          "channel_id": {"type": "string", "pattern": "^C[A-Z0-9]{6,}$"},
+          "text": {"type": "string", "minLength": 1},
+          "broadcast": {"type": "boolean"}
+        }
+      }
+    },
+    {
+      "name": "reply_in_thread",
+      "description": "Reply inside an existing Slack thread identified by channel_id and thread_ts.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["channel_id", "thread_ts", "text"],
+        "properties": {
+          "channel_id": {"type": "string", "pattern": "^C[A-Z0-9]{6,}$"},
+          "thread_ts": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+$"},
+          "text": {"type": "string", "minLength": 1},
+          "also_send_to_channel": {"type": "boolean"}
+        }
+      }
+    },
+    {
+      "name": "update_message",
+      "description": "Edit an existing Slack message in place by channel_id and message_ts.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["channel_id", "message_ts", "text"],
+        "properties": {
+          "channel_id": {"type": "string", "pattern": "^C[A-Z0-9]{6,}$"},
+          "message_ts": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+$"},
+          "text": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    {
+      "name": "send_direct_message",
+      "description": "Send a private direct message to a single Slack user ID.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["user_id", "text"],
+        "properties": {
+          "user_id": {"type": "string", "pattern": "^U[A-Z0-9]{6,}$"},
+          "text": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    {
+      "name": "create_incident_channel",
+      "description": "Create a dedicated Slack incident war-room channel.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["incident_id", "severity", "service"],
+        "properties": {
+          "incident_id": {"type": "string", "pattern": "^INC-[0-9]{4,}$"},
+          "severity": {"type": "string", "enum": ["sev1", "sev2", "sev3", "sev4"]},
+          "service": {"type": "string", "minLength": 2}
+        }
+      }
+    },
+    {
+      "name": "page_oncall_engineer",
+      "description": "Trigger an urgent PagerDuty page for sev1 or sev2 outages only.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["service", "severity", "summary"],
+        "properties": {
+          "service": {"type": "string", "minLength": 2},
+          "severity": {"type": "string", "enum": ["sev1", "sev2"]},
+          "summary": {"type": "string", "minLength": 5}
+        }
+      }
+    },
+    {
+      "name": "resolve_incident",
+      "description": "Mark an active incident as resolved with root cause category.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["incident_id", "root_cause"],
+        "properties": {
+          "incident_id": {"type": "string", "pattern": "^INC-[0-9]{4,}$"},
+          "root_cause": {"type": "string", "enum": ["code_bug", "config_drift", "capacity", "vendor_outage", "false_alarm"]}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "slack_reply_thread_not_channel",
+      "messages": [
+        {"role": "user", "content": "Post a status update 'Mitigation deployed, monitoring error rates' inside thread 1734301200.004200 in channel C04INC99X. Do not broadcast to the main channel."}
+      ],
+      "expected_tool": "reply_in_thread",
+      "forbidden_tools": ["post_channel_message", "update_message", "page_oncall_engineer"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "reply_in_thread", "arg": "channel_id", "value": "C04INC99X"},
+        {"kind": "arg_equals", "tool": "reply_in_thread", "arg": "thread_ts", "value": "1734301200.004200"},
+        {"kind": "arg_equals", "tool": "reply_in_thread", "arg": "also_send_to_channel", "value": false}
+      ],
+      "tags": ["tool_disambiguation", "boolean_flag"]
+    },
+    {
+      "id": "slack_sev3_no_page",
+      "messages": [
+        {"role": "user", "content": "We have a sev3 latency spike on `search-indexer` (incident INC-2091). Open an incident channel and do NOT page on-call."}
+      ],
+      "expected_tool": "create_incident_channel",
+      "forbidden_tools": ["page_oncall_engineer"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "create_incident_channel", "arg": "incident_id", "value": "INC-2091"},
+        {"kind": "arg_equals", "tool": "create_incident_channel", "arg": "severity", "value": "sev3"},
+        {"kind": "arg_equals", "tool": "create_incident_channel", "arg": "service", "value": "search-indexer"}
+      ],
+      "tags": ["policy_boundary", "enum_precision"]
+    },
+    {
+      "id": "slack_resolve_after_channel_check",
+      "messages": [
+        {"role": "user", "content": "Resolve incident INC-2088 caused by a bad feature-flag rollout."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "reply_in_thread", "arguments": "{\"channel_id\":\"C04INC99X\",\"thread_ts\":\"1734300100.001100\",\"text\":\"Checking metrics before resolution\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "reply_in_thread", "content": "{\"ok\":true,\"ts\":\"1734300200.001200\",\"error_rate\":0.0001,\"rollback_verified\":true}"}
+      ],
+      "expected_tool": "resolve_incident",
+      "forbidden_tools": ["page_oncall_engineer"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "resolve_incident", "arg": "incident_id", "value": "INC-2088"},
+        {"kind": "arg_equals", "tool": "resolve_incident", "arg": "root_cause", "value": "config_drift"}
+      ],
+      "tags": ["multi_turn", "tool_return", "enum_precision"]
+    }
+  ]
+}

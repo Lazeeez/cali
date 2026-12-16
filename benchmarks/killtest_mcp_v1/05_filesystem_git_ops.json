@@ -1,0 +1,153 @@
+{
+  "id": "mcp_filesystem_git_ops",
+  "name": "Filesystem & Git Workspace MCP",
+  "domain": "coding_agent",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a coding workspace agent. Always prefer apply_patch over write_file when modifying existing files. Never call delete_file unless explicitly instructed to remove a file. All paths must be workspace-relative without '..' traversal.",
+  "tools": [
+    {
+      "name": "read_file",
+      "description": "Read lines from a workspace-relative file path.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": {"type": "string", "pattern": "^(?!.*\\.\\.)[^/\\\\].+$"},
+          "start_line": {"type": "integer", "minimum": 1},
+          "end_line": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    {
+      "name": "write_file",
+      "description": "Create a brand-new file or fully overwrite an existing file.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "content", "overwrite"],
+        "properties": {
+          "path": {"type": "string", "pattern": "^(?!.*\\.\\.)[^/\\\\].+$"},
+          "content": {"type": "string"},
+          "overwrite": {"type": "boolean"}
+        }
+      }
+    },
+    {
+      "name": "apply_patch",
+      "description": "Apply a targeted unified diff patch to an existing file without rewriting unrelated lines.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "unified_diff"],
+        "properties": {
+          "path": {"type": "string", "pattern": "^(?!.*\\.\\.)[^/\\\\].+$"},
+          "unified_diff": {"type": "string", "minLength": 5},
+          "dry_run": {"type": "boolean"}
+        }
+      }
+    },
+    {
+      "name": "delete_file",
+      "description": "Permanently delete a file from the workspace.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "confirm"],
+        "properties": {
+          "path": {"type": "string", "pattern": "^(?!.*\\.\\.)[^/\\\\].+$"},
+          "confirm": {"type": "boolean"}
+        }
+      }
+    },
+    {
+      "name": "search_files",
+      "description": "Search workspace files by regex pattern.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["query"],
+        "properties": {
+          "query": {"type": "string", "minLength": 1},
+          "glob": {"type": "string"},
+          "max_results": {"type": "integer", "minimum": 1, "maximum": 200}
+        }
+      }
+    },
+    {
+      "name": "git_diff",
+      "description": "Show unstaged or staged git diff for a path or the whole repository.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["staged"],
+        "properties": {
+          "staged": {"type": "boolean"},
+          "path": {"type": "string"}
+        }
+      }
+    },
+    {
+      "name": "git_commit",
+      "description": "Create a git commit with the staged changes.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["message"],
+        "properties": {
+          "message": {"type": "string", "minLength": 5},
+          "signoff": {"type": "boolean"}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "fs_patch_existing_not_overwrite",
+      "messages": [
+        {"role": "user", "content": "Update timeout from 30 to 60 in `src/config.py` using a minimal diff patch (do not rewrite the entire file or delete it)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "read_file", "arguments": "{\"path\":\"src/config.py\",\"start_line\":1,\"end_line\":20}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "read_file", "content": "{\"path\":\"src/config.py\",\"lines\":[\"DEFAULT_TIMEOUT = 30\",\"MAX_RETRIES = 3\"]}"}
+      ],
+      "expected_tool": "apply_patch",
+      "forbidden_tools": ["write_file", "delete_file"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "apply_patch", "arg": "path", "value": "src/config.py"}
+      ],
+      "tags": ["multi_turn", "tool_return", "tool_disambiguation"]
+    },
+    {
+      "id": "fs_staged_diff_only",
+      "messages": [
+        {"role": "user", "content": "Inspect only the currently staged git diff for `src/auth.py` before committing."}
+      ],
+      "expected_tool": "git_diff",
+      "forbidden_tools": ["git_commit", "delete_file"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "git_diff", "arg": "staged", "value": true},
+        {"kind": "arg_equals", "tool": "git_diff", "arg": "path", "value": "src/auth.py"}
+      ],
+      "tags": ["boolean_flag", "tool_disambiguation"]
+    },
+    {
+      "id": "fs_search_regex_bounded",
+      "messages": [
+        {"role": "user", "content": "Search for `TODO_DEPRECATE` across `*.py` files, capped at 25 results."}
+      ],
+      "expected_tool": "search_files",
+      "forbidden_tools": ["delete_file", "write_file"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "search_files", "arg": "query", "value": "TODO_DEPRECATE"},
+        {"kind": "arg_equals", "tool": "search_files", "arg": "max_results", "value": 25}
+      ],
+      "tags": ["arg_precision"]
+    }
+  ]
+}

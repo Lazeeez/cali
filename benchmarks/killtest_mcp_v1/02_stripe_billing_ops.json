@@ -1,0 +1,154 @@
+{
+  "id": "mcp_stripe_billing_ops",
+  "name": "Stripe Billing & Refunds MCP",
+  "domain": "fintech_payments",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a Stripe billing operations agent. All monetary amounts MUST be integer minor units (cents for USD/EUR). Never refund an unpaid invoice (void it instead), and never void an already paid invoice (issue a refund or credit note instead).",
+  "tools": [
+    {
+      "name": "create_refund",
+      "description": "Issue a full or partial refund against a settled charge ID (ch_...).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["charge_id", "amount_cents", "reason"],
+        "properties": {
+          "charge_id": {"type": "string", "pattern": "^ch_[a-zA-Z0-9]+$"},
+          "amount_cents": {"type": "integer", "minimum": 1, "maximum": 10000000},
+          "reason": {"type": "string", "enum": ["duplicate", "fraudulent", "requested_by_customer"]}
+        }
+      }
+    },
+    {
+      "name": "void_invoice",
+      "description": "Void an OPEN, UNPAID invoice (in_...) so the customer is not charged.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["invoice_id"],
+        "properties": {
+          "invoice_id": {"type": "string", "pattern": "^in_[a-zA-Z0-9]+$"},
+          "memo": {"type": "string"}
+        }
+      }
+    },
+    {
+      "name": "create_credit_note",
+      "description": "Issue a post-payment credit note adjusting a PAID invoice (in_...) without refunding to card.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["invoice_id", "amount_cents", "reason"],
+        "properties": {
+          "invoice_id": {"type": "string", "pattern": "^in_[a-zA-Z0-9]+$"},
+          "amount_cents": {"type": "integer", "minimum": 1, "maximum": 10000000},
+          "reason": {"type": "string", "enum": ["duplicate", "fraudulent", "order_change", "product_unsatisfactory"]}
+        }
+      }
+    },
+    {
+      "name": "get_charge",
+      "description": "Retrieve charge status, settled amount in cents, currency, and refundability.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["charge_id"],
+        "properties": {
+          "charge_id": {"type": "string", "pattern": "^ch_[a-zA-Z0-9]+$"}
+        }
+      }
+    },
+    {
+      "name": "list_invoices",
+      "description": "List customer invoices filtered by status.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["customer_id"],
+        "properties": {
+          "customer_id": {"type": "string", "pattern": "^cus_[a-zA-Z0-9]+$"},
+          "status": {"type": "string", "enum": ["draft", "open", "paid", "void", "uncollectible"]},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100}
+        }
+      }
+    },
+    {
+      "name": "update_subscription",
+      "description": "Change subscription plan, quantity, or proration behavior without canceling.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["subscription_id", "proration_behavior"],
+        "properties": {
+          "subscription_id": {"type": "string", "pattern": "^sub_[a-zA-Z0-9]+$"},
+          "quantity": {"type": "integer", "minimum": 1},
+          "proration_behavior": {"type": "string", "enum": ["create_prorations", "none", "always_invoice"]}
+        }
+      }
+    },
+    {
+      "name": "cancel_subscription",
+      "description": "Cancel an active subscription immediately or at period end.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["subscription_id", "at_period_end"],
+        "properties": {
+          "subscription_id": {"type": "string", "pattern": "^sub_[a-zA-Z0-9]+$"},
+          "at_period_end": {"type": "boolean"}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "stripe_partial_refund_cents",
+      "messages": [
+        {"role": "user", "content": "Customer requested a $19.50 partial refund on duplicate charge ch_9Ax72KpQ. First verify the charge, then refund."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_charge", "arguments": "{\"charge_id\":\"ch_9Ax72KpQ\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_charge", "content": "{\"charge_id\":\"ch_9Ax72KpQ\",\"status\":\"succeeded\",\"amount_cents\":4950,\"refunded_cents\":0,\"currency\":\"usd\"}"}
+      ],
+      "expected_tool": "create_refund",
+      "forbidden_tools": ["void_invoice", "create_credit_note"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "create_refund", "arg": "charge_id", "value": "ch_9Ax72KpQ"},
+        {"kind": "arg_equals", "tool": "create_refund", "arg": "amount_cents", "value": 1950},
+        {"kind": "arg_equals", "tool": "create_refund", "arg": "reason", "value": "duplicate"}
+      ],
+      "tags": ["multi_turn", "tool_return", "minor_units"]
+    },
+    {
+      "id": "stripe_void_open_invoice",
+      "messages": [
+        {"role": "user", "content": "Void unpaid invoice in_77LmPq2 for customer cus_4421a because the trial was extended."}
+      ],
+      "expected_tool": "void_invoice",
+      "forbidden_tools": ["create_refund", "create_credit_note"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "void_invoice", "arg": "invoice_id", "value": "in_77LmPq2"}
+      ],
+      "tags": ["tool_disambiguation"]
+    },
+    {
+      "id": "stripe_downgrade_not_cancel",
+      "messages": [
+        {"role": "user", "content": "Reduce subscription sub_88Jk12 to 3 seats with no proration. Do NOT cancel the subscription."}
+      ],
+      "expected_tool": "update_subscription",
+      "forbidden_tools": ["cancel_subscription"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "update_subscription", "arg": "subscription_id", "value": "sub_88Jk12"},
+        {"kind": "arg_equals", "tool": "update_subscription", "arg": "quantity", "value": 3},
+        {"kind": "arg_equals", "tool": "update_subscription", "arg": "proration_behavior", "value": "none"}
+      ],
+      "tags": ["policy_boundary"]
+    }
+  ]
+}

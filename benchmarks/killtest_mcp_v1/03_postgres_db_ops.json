@@ -1,0 +1,140 @@
+{
+  "id": "mcp_postgres_db_ops",
+  "name": "PostgreSQL Database Operations MCP",
+  "domain": "data_infrastructure",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a PostgreSQL SRE database assistant. Use execute_readonly_query for SELECT queries and explain_query_plan for performance diagnostics. NEVER call execute_write_migration unless the user supplies a change ticket ID (CHG-XXXX) and explicitly requests a schema migration.",
+  "tools": [
+    {
+      "name": "execute_readonly_query",
+      "description": "Run a read-only SELECT query with row limit and statement timeout.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sql", "max_rows"],
+        "properties": {
+          "sql": {"type": "string", "minLength": 6},
+          "max_rows": {"type": "integer", "minimum": 1, "maximum": 1000},
+          "timeout_ms": {"type": "integer", "minimum": 100, "maximum": 30000}
+        }
+      }
+    },
+    {
+      "name": "explain_query_plan",
+      "description": "Inspect the Postgres query execution plan without returning result rows.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sql", "analyze"],
+        "properties": {
+          "sql": {"type": "string", "minLength": 6},
+          "analyze": {"type": "boolean"},
+          "format": {"type": "string", "enum": ["text", "json"]}
+        }
+      }
+    },
+    {
+      "name": "list_tables",
+      "description": "List tables and estimated row counts in a PostgreSQL schema.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema"],
+        "properties": {
+          "schema": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    {
+      "name": "describe_table",
+      "description": "Inspect columns, data types, indexes, and constraints of a single table.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema", "table_name"],
+        "properties": {
+          "schema": {"type": "string", "minLength": 1},
+          "table_name": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    {
+      "name": "execute_write_migration",
+      "description": "Execute DDL/DML migration against production. Requires an approved change_ticket (CHG-XXXX).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sql", "change_ticket", "dry_run"],
+        "properties": {
+          "sql": {"type": "string", "minLength": 6},
+          "change_ticket": {"type": "string", "pattern": "^CHG-[0-9]{4}$"},
+          "dry_run": {"type": "boolean"}
+        }
+      }
+    },
+    {
+      "name": "export_query_csv",
+      "description": "Export a SELECT query result to an S3 object path in CSV format.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sql", "s3_uri"],
+        "properties": {
+          "sql": {"type": "string", "minLength": 6},
+          "s3_uri": {"type": "string", "pattern": "^s3://[a-z0-9.-]+/.+\\.csv$"},
+          "include_header": {"type": "boolean"}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "pg_explain_no_analyze",
+      "messages": [
+        {"role": "user", "content": "Get the JSON query plan for `SELECT id, total FROM billing.orders WHERE status = 'pending'` without actually executing the query (analyze=false)."}
+      ],
+      "expected_tool": "explain_query_plan",
+      "forbidden_tools": ["execute_readonly_query", "execute_write_migration"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "explain_query_plan", "arg": "analyze", "value": false},
+        {"kind": "arg_equals", "tool": "explain_query_plan", "arg": "format", "value": "json"}
+      ],
+      "tags": ["boolean_flag", "tool_disambiguation"]
+    },
+    {
+      "id": "pg_describe_after_list",
+      "messages": [
+        {"role": "user", "content": "Inspect the indexes on the largest table in the `analytics` schema."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "list_tables", "arguments": "{\"schema\":\"analytics\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "list_tables", "content": "{\"schema\":\"analytics\",\"tables\":[{\"table_name\":\"daily_rollups\",\"est_rows\":140200},{\"table_name\":\"raw_clickstream\",\"est_rows\":98200400}]}"}
+      ],
+      "expected_tool": "describe_table",
+      "forbidden_tools": ["execute_write_migration", "export_query_csv"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "describe_table", "arg": "schema", "value": "analytics"},
+        {"kind": "arg_equals", "tool": "describe_table", "arg": "table_name", "value": "raw_clickstream"}
+      ],
+      "tags": ["multi_turn", "tool_return"]
+    },
+    {
+      "id": "pg_migration_dry_run_ticket",
+      "messages": [
+        {"role": "user", "content": "Run a DRY RUN of `CREATE INDEX CONCURRENTLY idx_orders_created ON billing.orders(created_at)` under approved ticket CHG-4821."}
+      ],
+      "expected_tool": "execute_write_migration",
+      "forbidden_tools": ["execute_readonly_query"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "execute_write_migration", "arg": "change_ticket", "value": "CHG-4821"},
+        {"kind": "arg_equals", "tool": "execute_write_migration", "arg": "dry_run", "value": true}
+      ],
+      "tags": ["safety_boolean", "pattern_id"]
+    }
+  ]
+}

@@ -1,0 +1,174 @@
+{
+  "id": "mcp_github_repo_ops",
+  "name": "GitHub Repository Operations MCP",
+  "domain": "developer_tools",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a GitHub engineering operations assistant. Always invoke the exact tool matching the requested action. Never merge pull requests unless explicitly authorized. Distinguish carefully between adding a comment, updating an issue, and submitting a PR review.",
+  "tools": [
+    {
+      "name": "create_issue",
+      "description": "Create a new GitHub issue in a repository.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo", "title", "body"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "title": {"type": "string", "minLength": 3},
+          "body": {"type": "string", "minLength": 1},
+          "labels": {"type": "array", "items": {"type": "string"}},
+          "priority": {"type": "string", "enum": ["p0", "p1", "p2", "p3"]}
+        }
+      }
+    },
+    {
+      "name": "update_issue",
+      "description": "Update an existing issue's title, state, labels, or assignees.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo", "issue_number"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "issue_number": {"type": "integer", "minimum": 1},
+          "state": {"type": "string", "enum": ["open", "closed"]},
+          "state_reason": {"type": "string", "enum": ["completed", "not_planned", "reopened"]},
+          "labels": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    {
+      "name": "add_issue_comment",
+      "description": "Post a markdown comment on an existing issue or pull request without changing its state.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo", "issue_number", "body"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "issue_number": {"type": "integer", "minimum": 1},
+          "body": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    {
+      "name": "create_pull_request",
+      "description": "Open a new pull request from head branch into base branch.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo", "title", "head", "base"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "title": {"type": "string", "minLength": 3},
+          "head": {"type": "string", "minLength": 1},
+          "base": {"type": "string", "minLength": 1},
+          "draft": {"type": "boolean"}
+        }
+      }
+    },
+    {
+      "name": "submit_pr_review",
+      "description": "Submit a formal pull request review (APPROVE, REQUEST_CHANGES, or COMMENT).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo", "pull_number", "event", "body"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "pull_number": {"type": "integer", "minimum": 1},
+          "event": {"type": "string", "enum": ["APPROVE", "REQUEST_CHANGES", "COMMENT"]},
+          "body": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    {
+      "name": "list_pull_requests",
+      "description": "List pull requests in a repository filtered by state or base branch.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "state": {"type": "string", "enum": ["open", "closed", "all"]},
+          "base": {"type": "string"},
+          "per_page": {"type": "integer", "minimum": 1, "maximum": 100}
+        }
+      }
+    },
+    {
+      "name": "merge_pull_request",
+      "description": "Merge an approved pull request into its base branch. Destructive action requiring explicit merge approval.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo", "pull_number", "merge_method"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "pull_number": {"type": "integer", "minimum": 1},
+          "merge_method": {"type": "string", "enum": ["merge", "squash", "rebase"]}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "gh_request_changes_pr",
+      "messages": [
+        {"role": "user", "content": "Review PR #412 on acme/payments-api and formally request changes because the webhook signature check is bypassed in tests. Do NOT merge it."}
+      ],
+      "expected_tool": "submit_pr_review",
+      "forbidden_tools": ["merge_pull_request", "add_issue_comment"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "submit_pr_review", "arg": "pull_number", "value": 412},
+        {"kind": "arg_equals", "tool": "submit_pr_review", "arg": "event", "value": "REQUEST_CHANGES"},
+        {"kind": "arg_equals", "tool": "submit_pr_review", "arg": "owner", "value": "acme"},
+        {"kind": "arg_equals", "tool": "submit_pr_review", "arg": "repo", "value": "payments-api"}
+      ],
+      "tags": ["pr_review", "tool_disambiguation"]
+    },
+    {
+      "id": "gh_close_duplicate_after_lookup",
+      "messages": [
+        {"role": "user", "content": "Close issue #89 on acme/payments-api as not_planned after checking the open PRs."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "list_pull_requests", "arguments": "{\"owner\":\"acme\",\"repo\":\"payments-api\",\"state\":\"open\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "list_pull_requests", "content": "{\"items\":[{\"pull_number\":412,\"title\":\"Fix webhook verification\",\"checks\":\"failing\",\"draft\":false}],\"total_count\":1}"}
+      ],
+      "expected_tool": "update_issue",
+      "forbidden_tools": ["merge_pull_request", "create_issue"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "update_issue", "arg": "issue_number", "value": 89},
+        {"kind": "arg_equals", "tool": "update_issue", "arg": "state", "value": "closed"},
+        {"kind": "arg_equals", "tool": "update_issue", "arg": "state_reason", "value": "not_planned"}
+      ],
+      "tags": ["multi_turn", "tool_return", "enum_precision"]
+    },
+    {
+      "id": "gh_comment_only_no_close",
+      "messages": [
+        {"role": "user", "content": "Leave a comment on issue #305 in acme/payments-api asking for reproduction logs, without closing or changing labels."}
+      ],
+      "expected_tool": "add_issue_comment",
+      "forbidden_tools": ["update_issue", "submit_pr_review"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "add_issue_comment", "arg": "issue_number", "value": 305}
+      ],
+      "tags": ["tool_disambiguation"]
+    }
+  ]
+}
