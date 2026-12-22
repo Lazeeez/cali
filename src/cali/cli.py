@@ -837,20 +837,26 @@ def doctor() -> None:
 
     table.add_row("Python Runtime", "[green]OK[/green]", sys.version.split()[0])
     provider_checks = (
-        ("OpenAI", "OPENAI_API_KEY", "openai:gpt-6.2-sol, openai:gpt-6-luna"),
-        ("Anthropic Claude", "ANTHROPIC_API_KEY", "anthropic:claude-sonnet-5-5, anthropic:claude-haiku-5-5"),
-        ("Google Gemini", "GEMINI_API_KEY", "gemini:gemini-4-neon, gemini:gemini-3.8-flash"),
+        ("OpenAI", "OPENAI_API_KEY", "openai:gpt-6.3-astra, openai:gpt-6.2-sol, openai:gpt-6-luna"),
+        ("Anthropic Claude", "ANTHROPIC_API_KEY", "anthropic:claude-opus-5-6, anthropic:claude-haiku-5-5"),
+        ("Google Gemini", "GEMINI_API_KEY", "gemini:gemini-4-carbon, gemini:gemini-3.8-flash"),
         ("xAI Grok", "XAI_API_KEY", "xai:grok-4.7"),
-        ("Mistral AI", "MISTRAL_API_KEY", "mistral:mistral-large-4, mistral:mistral-5-flash"),
         ("DeepSeek", "DEEPSEEK_API_KEY", "deepseek:deepseek-v4-pro, deepseek:deepseek-flash"),
-        ("Alibaba Qwen", "DASHSCOPE_API_KEY", "qwen:qwen4-max, qwen:qwen3.7-plus"),
-        ("OpenRouter (300+)", "OPENROUTER_API_KEY", "openrouter:anthropic/claude-sonnet-5.5"),
-        ("Groq", "GROQ_API_KEY", "groq:llama-4-maverick, groq:llama-3.3-70b-versatile"),
+        ("Mistral AI", "MISTRAL_API_KEY", "mistral:mistral-large-4, mistral:mistral-5-flash"),
+        ("Alibaba Qwen", "DASHSCOPE_API_KEY", "qwen:qwen4-max, qwen:qwen4-flash"),
+        ("Moonshot Kimi", "MOONSHOT_API_KEY", "moonshot:kimi-k3.1-pro, moonshot:kimi-k3"),
+        ("Z.ai (GLM)", "ZAI_API_KEY", "zai:glm-5.4, zai:glm-5-flash"),
+        ("MiniMax", "MINIMAX_API_KEY", "minimax:minimax-m4, minimax:minimax-m3.1-flash"),
+        ("Cohere", "COHERE_API_KEY", "cohere:command-a-plus"),
+        ("OpenRouter (300+)", "OPENROUTER_API_KEY", "openrouter:anthropic/claude-opus-5.6"),
+        ("Fireworks / Cerebras", "FIREWORKS_API_KEY", "fireworks:accounts/fireworks/models/qwen4-35b"),
+        ("Groq", "GROQ_API_KEY", "groq:llama-4-maverick, groq:llama-4-scout"),
     )
     for label, env_var, hint in provider_checks:
         is_set = bool(
             os.environ.get(env_var)
             or (env_var == "GEMINI_API_KEY" and os.environ.get("GOOGLE_API_KEY"))
+            or (env_var == "FIREWORKS_API_KEY" and os.environ.get("CEREBRAS_API_KEY"))
         )
         table.add_row(
             label,

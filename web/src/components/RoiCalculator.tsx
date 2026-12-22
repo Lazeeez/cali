@@ -1,37 +1,6 @@
-import React, { useState } from "react";
-import { ArrowRight, Calculator, Sparkles, TrendingDown } from "lucide-react";
-
-interface ModelOption {
-  id: string;
-  label: string;
-  shortName: string;
-  inPer1M: number;
-  outPer1M: number;
-  family: string;
-}
-
-const BASE_MODELS: ModelOption[] = [
-  { id: "claude-fable-5-2", shortName: "Claude Fable 5.2", label: "Claude Fable 5.2 ($8 / $40)", inPer1M: 8.0, outPer1M: 40.0, family: "claude" },
-  { id: "claude-opus-5-5", shortName: "Claude Opus 5.5", label: "Claude Opus 5.5 ($4 / $20)", inPer1M: 4.0, outPer1M: 20.0, family: "claude" },
-  { id: "gemini-4-carbon", shortName: "Gemini 4 Carbon", label: "Gemini 4 Carbon ($4 / $20)", inPer1M: 4.0, outPer1M: 20.0, family: "gemini" },
-  { id: "gemini-4-neon", shortName: "Gemini 4 Neon", label: "Gemini 4 Neon ($3 / $15)", inPer1M: 3.0, outPer1M: 15.0, family: "gemini" },
-  { id: "claude-sonnet-5-5", shortName: "Claude Sonnet 5.5", label: "Claude Sonnet 5.5 ($2 / $10)", inPer1M: 2.0, outPer1M: 10.0, family: "claude" },
-  { id: "gpt-6.2-sol", shortName: "GPT-6.2-Sol", label: "OpenAI GPT-6.2-Sol ($2 / $10)", inPer1M: 2.0, outPer1M: 10.0, family: "gpt-6" },
-  { id: "grok-4.7", shortName: "Grok 4.7", label: "xAI Grok 4.7 ($2 / $6)", inPer1M: 2.0, outPer1M: 6.0, family: "grok" },
-  { id: "qwen4-max", shortName: "Qwen4-Max", label: "Alibaba Qwen4-Max ($1.45 / $4.35)", inPer1M: 1.45, outPer1M: 4.35, family: "qwen" },
-  { id: "gpt-4.1", shortName: "GPT-4.1", label: "OpenAI GPT-4.1 ($2 / $8)", inPer1M: 2.0, outPer1M: 8.0, family: "gpt-4" },
-];
-
-const CAND_MODELS: ModelOption[] = [
-  { id: "gpt-6-luna", shortName: "GPT-6-Luna", label: "OpenAI GPT-6-Luna ($0.10 / $0.50)", inPer1M: 0.1, outPer1M: 0.5, family: "gpt-6" },
-  { id: "claude-haiku-5-5", shortName: "Claude Haiku 5.5", label: "Claude Haiku 5.5 ($0.10 / $0.50)", inPer1M: 0.1, outPer1M: 0.5, family: "claude" },
-  { id: "deepseek-flash", shortName: "DeepSeek V4.1 Flash", label: "DeepSeek V4.1 Flash ($0.14 / $0.28)", inPer1M: 0.14, outPer1M: 0.28, family: "deepseek" },
-  { id: "gemini-3.8-flash", shortName: "Gemini 3.8 Flash", label: "Gemini 3.8 Flash ($0.75 / $3.75)", inPer1M: 0.75, outPer1M: 3.75, family: "gemini" },
-  { id: "mistral-large-4", shortName: "Mistral Large 4", label: "Mistral Large 4 ($0.70 / $2.10)", inPer1M: 0.7, outPer1M: 2.1, family: "mistral" },
-  { id: "mistral-5-flash", shortName: "Mistral 5 Flash", label: "Mistral 5 Flash ($0.10 / $0.30)", inPer1M: 0.1, outPer1M: 0.3, family: "mistral" },
-  { id: "llama-4-maverick", shortName: "Llama 4 Maverick", label: "Llama 4 Maverick on Groq ($0.20 / $0.60)", inPer1M: 0.2, outPer1M: 0.6, family: "llama" },
-  { id: "qwen3-32b-awq", shortName: "Qwen3-32B AWQ", label: "Self-Hosted Qwen3-32B 4-bit (~$0.08)", inPer1M: 0.06, outPer1M: 0.12, family: "open" },
-];
+import React, { useMemo, useState } from "react";
+import { ArrowRight, Calculator, ExternalLink, Sparkles, TrendingDown } from "lucide-react";
+import { MODELS_CATALOG, groupModelsByLab } from "../data/modelsCatalog";
 
 interface RoiCalculatorProps {
   onLaunchStudio?: () => void;
@@ -39,11 +8,13 @@ interface RoiCalculatorProps {
 
 export const RoiCalculator: React.FC<RoiCalculatorProps> = ({ onLaunchStudio }) => {
   const [monthlyTasksK, setMonthlyTasksK] = useState(500);
-  const [baseId, setBaseId] = useState("claude-opus-5-5");
-  const [candId, setCandId] = useState("claude-haiku-5-5");
+  const [baseId, setBaseId] = useState("claude-opus-5-6");
+  const [candId, setCandId] = useState("muse-ember-1.1");
 
-  const base = BASE_MODELS.find((m) => m.id === baseId) || BASE_MODELS[0];
-  const cand = CAND_MODELS.find((m) => m.id === candId) || CAND_MODELS[0];
+  const groups = useMemo(() => groupModelsByLab(), []);
+
+  const base = MODELS_CATALOG.find((m) => m.id === baseId) || MODELS_CATALOG[0];
+  const cand = MODELS_CATALOG.find((m) => m.id === candId) || MODELS_CATALOG[4];
 
   const tasks = monthlyTasksK * 1000;
   const baseMonthly = (tasks * 1400 * base.inPer1M + tasks * 220 * base.outPer1M) / 1_000_000;
@@ -52,33 +23,50 @@ export const RoiCalculator: React.FC<RoiCalculatorProps> = ({ onLaunchStudio }) 
   const annualSavings = monthlySavings * 12;
   const pctCut = baseMonthly > 0 ? Math.max(0, ((baseMonthly - candMonthly) / baseMonthly) * 100) : 0;
 
-  const isSameFamily = base.family === cand.family;
+  const isSameLab = base.lab === cand.lab;
 
   return (
     <section className="cali-card overflow-hidden p-6 sm:p-8">
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-            <Calculator className="h-3.5 w-3.5" /> Migration Savings Estimator
+            <Calculator className="h-3.5 w-3.5" /> Migration Savings Estimator · {MODELS_CATALOG.length} Live Models
           </div>
           <h2 className="text-xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-2xl">
             Calculate your model switch ROI
           </h2>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Compare OpenAI GPT-6, Claude 5.5, Gemini 4, Grok 4.7, DeepSeek V4.1, Mistral 4, Qwen4, or local 4-bit models.
+            Compare {MODELS_CATALOG.length} frontier, economy, and open-weights models across {groups.length} labs —
+            pricing aligned with{" "}
+            <a
+              href="https://artificialanalysis.ai/"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-0.5 font-medium text-blue-600 hover:underline dark:text-blue-400"
+            >
+              Artificial Analysis <ExternalLink className="h-2.5 w-2.5" />
+            </a>
+            .
           </p>
         </div>
 
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
-            isSameFamily
-              ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
-              : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
-          }`}
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${isSameFamily ? "bg-emerald-500" : "bg-amber-500"}`} />
-          {isSameFamily ? "Same family · Lower drift risk" : "Cross-provider · High value to audit"}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {cand.openWeights && (
+            <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300">
+              Open Weights
+            </span>
+          )}
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
+              isSameLab
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+                : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
+            }`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${isSameLab ? "bg-emerald-500" : "bg-amber-500"}`} />
+            {isSameLab ? "Same lab · Lower drift risk" : "Cross-lab · High value to audit"}
+          </span>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -88,23 +76,39 @@ export const RoiCalculator: React.FC<RoiCalculatorProps> = ({ onLaunchStudio }) 
               <label className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                 Current Production Model
               </label>
-              <select value={baseId} onChange={(e) => setBaseId(e.target.value)} className="cali-input py-2.5 font-medium">
-                {BASE_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
+              <select
+                value={baseId}
+                onChange={(e) => setBaseId(e.target.value)}
+                className="cali-input py-2.5 font-medium"
+              >
+                {groups.map((g) => (
+                  <optgroup key={g.lab} label={g.lab}>
+                    {g.models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} (${m.inPer1M} / ${m.outPer1M})
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                Target Cheaper Model
+                Target Candidate Model
               </label>
-              <select value={candId} onChange={(e) => setCandId(e.target.value)} className="cali-input py-2.5 font-medium">
-                {CAND_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
+              <select
+                value={candId}
+                onChange={(e) => setCandId(e.target.value)}
+                className="cali-input py-2.5 font-medium"
+              >
+                {groups.map((g) => (
+                  <optgroup key={g.lab} label={g.lab}>
+                    {g.models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} (${m.inPer1M} / ${m.outPer1M})
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>
@@ -140,14 +144,18 @@ export const RoiCalculator: React.FC<RoiCalculatorProps> = ({ onLaunchStudio }) 
 
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="rounded-xl border border-zinc-200/80 bg-white p-3.5 dark:border-zinc-800 dark:bg-obsidian">
-              <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Current ({base.shortName})</div>
+              <div className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                {base.name} · {base.contextK >= 1000 ? `${base.contextK / 1000}M` : `${base.contextK}K`} ctx
+              </div>
               <div className="mt-1 font-mono text-lg font-bold text-zinc-950 dark:text-white">
                 ${baseMonthly.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                 <span className="text-xs font-normal text-zinc-400">/mo</span>
               </div>
             </div>
             <div className="rounded-xl border border-zinc-200/80 bg-white p-3.5 dark:border-zinc-800 dark:bg-obsidian">
-              <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Target ({cand.shortName})</div>
+              <div className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                {cand.name} · {cand.contextK >= 1000 ? `${cand.contextK / 1000}M` : `${cand.contextK}K`} ctx
+              </div>
               <div className="mt-1 font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">
                 ${candMonthly.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                 <span className="text-xs font-normal text-zinc-400">/mo</span>
@@ -172,8 +180,11 @@ export const RoiCalculator: React.FC<RoiCalculatorProps> = ({ onLaunchStudio }) 
               <span className="text-sm font-medium text-zinc-400"> / yr</span>
             </div>
             <p className="mt-1.5 text-xs text-zinc-400">
-              Saves <strong className="text-zinc-200">${monthlySavings.toLocaleString(undefined, { maximumFractionDigits: 0 })}/month</strong>{" "}
-              at ~1.4k input + 220 output tokens per task.
+              Saves{" "}
+              <strong className="text-zinc-200">
+                ${monthlySavings.toLocaleString(undefined, { maximumFractionDigits: 0 })}/month
+              </strong>{" "}
+              at ~1.4k input + 220 output tokens per agent task.
             </p>
           </div>
 

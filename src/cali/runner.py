@@ -105,7 +105,7 @@ class AdapterCapabilities:
     cost_per_1m_out: float = 0.0
 
 
-# Multi-provider endpoint & API-key environment variable registry (12 providers)
+# Multi-provider endpoint & API-key environment variable registry (18 providers)
 PROVIDER_ENDPOINTS: dict[str, tuple[str, str]] = {
     "openai": ("https://api.openai.com/v1", "OPENAI_API_KEY"),
     "anthropic": ("https://api.anthropic.com/v1", "ANTHROPIC_API_KEY"),
@@ -114,14 +114,20 @@ PROVIDER_ENDPOINTS: dict[str, tuple[str, str]] = {
     "mistral": ("https://api.mistral.ai/v1", "MISTRAL_API_KEY"),
     "deepseek": ("https://api.deepseek.com/v1", "DEEPSEEK_API_KEY"),
     "qwen": ("https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "DASHSCOPE_API_KEY"),
+    "moonshot": ("https://api.moonshot.ai/v1", "MOONSHOT_API_KEY"),
+    "zai": ("https://api.z.ai/api/paas/v4", "ZAI_API_KEY"),
+    "minimax": ("https://api.minimax.io/v1", "MINIMAX_API_KEY"),
+    "cohere": ("https://api.cohere.ai/compatibility/v1", "COHERE_API_KEY"),
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
+    "fireworks": ("https://api.fireworks.ai/inference/v1", "FIREWORKS_API_KEY"),
+    "cerebras": ("https://api.cerebras.ai/v1", "CEREBRAS_API_KEY"),
     "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
     "together": ("https://api.together.xyz/v1", "TOGETHER_API_KEY"),
     "vllm": ("http://127.0.0.1:8000/v1", "VLLM_API_KEY"),
     "ollama": ("http://127.0.0.1:11434/v1", "OLLAMA_API_KEY"),
 }
 
-# Reference USD / 1M token rate cards across 2026 frontier, economy, and legacy models.
+# Reference USD / 1M token rate cards aligned with Artificial Analysis (14 labs, 65+ models).
 MODEL_RATE_CARD_USD: dict[str, tuple[float, float]] = {
     # OpenAI (GPT-6 / GPT-5 / GPT-4 / o-series)
     "gpt-6.3-astra": (8.00, 40.00),
@@ -152,10 +158,11 @@ MODEL_RATE_CARD_USD: dict[str, tuple[float, float]] = {
     "gpt-4o": (2.50, 10.00),
     "o4-mini": (1.10, 4.40),
     "o3": (2.00, 8.00),
-    # Anthropic Claude (5.5 / Fable 5.2 + 4.x / 3.x legacy)
+    # Anthropic Claude (Opus 5.6 / 5.5, Fable 5.2, Sonnet 5.5, Haiku 5.5 + 4.x / 3.x legacy)
     "claude-fable-5-2": (8.00, 40.00),
     "claude-fable-5-1": (8.00, 40.00),
     "claude-mythos-5-2": (8.00, 40.00),
+    "claude-opus-5-6": (4.00, 20.00),
     "claude-opus-5-5": (4.00, 20.00),
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-haiku-5-5": (0.10, 0.50),
@@ -170,7 +177,7 @@ MODEL_RATE_CARD_USD: dict[str, tuple[float, float]] = {
     "claude-3-5-sonnet": (3.00, 15.00),
     "claude-haiku-4-5": (1.00, 5.00),
     "claude-3-5-haiku": (0.80, 4.00),
-    # Google Gemini (4 Carbon/Neon/Helium + 3.8/3.6/3.5 + 2.x legacy)
+    # Google DeepMind Gemini (4 Carbon/Neon/Helium + 3.8/3.6/3.5 + 2.x legacy)
     "gemini-4-carbon": (4.00, 20.00),
     "gemini-4-argon": (4.00, 20.00),
     "gemini-4-neon": (3.00, 15.00),
@@ -191,7 +198,7 @@ MODEL_RATE_CARD_USD: dict[str, tuple[float, float]] = {
     "grok-4.20": (2.00, 6.00),
     "grok-4": (3.00, 15.00),
     "grok-3-mini": (0.30, 0.50),
-    # DeepSeek (V4.1 / V4 / R1 / V3)
+    # DeepSeek (V4 / V4.1-Flash / R1 / V3)
     "deepseek-v4-pro": (0.55, 2.19),
     "deepseek-v4.1-flash": (0.14, 0.28),
     "deepseek-flash": (0.14, 0.28),
@@ -199,24 +206,55 @@ MODEL_RATE_CARD_USD: dict[str, tuple[float, float]] = {
     "deepseek-r1": (0.55, 2.19),
     "deepseek-chat": (0.27, 1.10),
     "deepseek-v3": (0.27, 1.10),
-    # Mistral AI (Large 4 / Small 4 / 5 Flash / Ministral 3)
+    # Meta (Muse Ember / Llama 4 / Llama 3)
+    "muse-ember-1.1": (0.07, 0.35),
+    "muse-ember": (0.07, 0.35),
+    "llama-4-maverick": (0.20, 0.60),
+    "llama-4-scout": (0.11, 0.34),
+    "llama-3.3-70b": (0.59, 0.79),
+    "llama-3.1-8b": (0.05, 0.08),
+    # Mistral AI (Large 4 / Small 4 / 5 Flash / Ministral 3 / Codestral)
     "mistral-large-4": (0.70, 2.10),
     "mistral-large": (2.00, 6.00),
     "mistral-small-4": (0.15, 0.45),
     "mistral-5-flash": (0.10, 0.30),
     "mistral-5-nano": (0.04, 0.12),
     "ministral-3": (0.04, 0.10),
+    "codestral": (0.30, 0.90),
     # Alibaba Qwen (Qwen4 / Qwen3)
-    "qwen4-max": (1.45, 4.35),
+    "qwen4-max": (1.50, 4.50),
+    "qwen4-flash": (0.15, 0.45),
+    "qwen4-35b": (0.15, 0.45),
     "qwen3.7-plus": (0.40, 1.20),
     "qwen3.6-plus": (0.40, 1.20),
     "qwen3-32b": (0.20, 0.60),
     "qwen3-14b": (0.10, 0.30),
-    # Meta Llama (4 & 3.x)
-    "llama-4-maverick": (0.20, 0.60),
-    "llama-4-scout": (0.11, 0.34),
-    "llama-3.3-70b": (0.59, 0.79),
-    "llama-3.1-8b": (0.05, 0.08),
+    # Z.ai / Zhipu GLM
+    "glm-5.4": (1.40, 5.08),
+    "glm-5.3": (1.20, 4.00),
+    "glm-5-flash": (0.05, 0.20),
+    "glm-flash": (0.05, 0.20),
+    # Moonshot AI (Kimi)
+    "kimi-k3.1-pro": (0.23, 8.00),
+    "kimi-k3": (0.20, 2.50),
+    # MiniMax
+    "minimax-m4": (1.20, 3.10),
+    "minimax-m3.1-flash": (0.30, 1.20),
+    "minimax-m3": (0.50, 1.50),
+    # NVIDIA Nemotron
+    "nemotron-3-ultra": (0.30, 0.90),
+    "nemotron-3-super": (0.15, 0.45),
+    "nemotron-3.5-lightning": (0.03, 0.15),
+    "nemotron-3-nano": (0.02, 0.08),
+    # Cohere Command A
+    "command-a-plus": (0.15, 0.60),
+    "command-a+": (0.15, 0.60),
+    "command-a": (0.15, 0.60),
+    # Amazon Nova
+    "nova-pro": (0.80, 3.20),
+    "nova-2-lite": (0.30, 1.20),
+    "nova-lite": (0.06, 0.24),
+    "nova-micro": (0.035, 0.14),
 }
 
 
@@ -309,6 +347,13 @@ def capabilities_for_endpoint(
             "api.x.ai",
             "api.mistral.ai",
             "dashscope",
+            "api.moonshot.ai",
+            "api.z.ai",
+            "bigmodel.cn",
+            "api.minimax.io",
+            "api.cohere.ai",
+            "api.fireworks.ai",
+            "api.cerebras.ai",
             "api.groq.com",
             "api.deepseek.com",
             "openrouter.ai",

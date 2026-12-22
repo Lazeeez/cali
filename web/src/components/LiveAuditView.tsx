@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { downloadTextFile } from "../utils/cryptoAndExport";
+import { BROWSER_PROVIDER_PRESETS, suggestedModelsForProvider } from "../data/modelsCatalog";
 
 interface PresetScenario {
   id: string;
@@ -236,119 +237,28 @@ async function callCompatChat(
   }
 }
 
-interface ProviderPreset {
-  id: string;
-  label: string;
-  endpoint: string;
-  defaultBase: string;
-  defaultCand: string;
-  needsKey: boolean;
-}
-
-const PROVIDER_PRESETS: ProviderPreset[] = [
-  {
-    id: "openrouter",
-    label: "OpenRouter (Claude 5.5, Gemini 4, GPT-6, Grok, Qwen)",
-    endpoint: "https://openrouter.ai/api/v1",
-    defaultBase: "anthropic/claude-sonnet-5.5",
-    defaultCand: "google/gemini-3.8-flash",
-    needsKey: true,
-  },
-  {
-    id: "openai",
-    label: "OpenAI (GPT-6 / GPT-5 / GPT-4.1)",
-    endpoint: "https://api.openai.com/v1",
-    defaultBase: "gpt-6.2-sol",
-    defaultCand: "gpt-6-luna",
-    needsKey: true,
-  },
-  {
-    id: "gemini",
-    label: "Google Gemini (Gemini 4 / 3.8 Flash)",
-    endpoint: "https://generativelanguage.googleapis.com/v1beta/openai",
-    defaultBase: "gemini-4-neon",
-    defaultCand: "gemini-3.8-flash",
-    needsKey: true,
-  },
-  {
-    id: "xai",
-    label: "xAI (Grok 4.7)",
-    endpoint: "https://api.x.ai/v1",
-    defaultBase: "grok-4.7",
-    defaultCand: "grok-3-mini",
-    needsKey: true,
-  },
-  {
-    id: "mistral",
-    label: "Mistral AI (Large 4 / 5 Flash)",
-    endpoint: "https://api.mistral.ai/v1",
-    defaultBase: "mistral-large-4",
-    defaultCand: "mistral-5-flash",
-    needsKey: true,
-  },
-  {
-    id: "deepseek",
-    label: "DeepSeek (V4 Pro / V4.1 Flash)",
-    endpoint: "https://api.deepseek.com/v1",
-    defaultBase: "deepseek-v4-pro",
-    defaultCand: "deepseek-flash",
-    needsKey: true,
-  },
-  {
-    id: "qwen",
-    label: "Alibaba Qwen (Qwen4-Max / 3.7-Plus)",
-    endpoint: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
-    defaultBase: "qwen4-max",
-    defaultCand: "qwen3.7-plus",
-    needsKey: true,
-  },
-  {
-    id: "groq",
-    label: "Groq (Llama 4 / 3.3)",
-    endpoint: "https://api.groq.com/openai/v1",
-    defaultBase: "llama-4-maverick",
-    defaultCand: "llama-4-scout",
-    needsKey: true,
-  },
-  {
-    id: "ollama",
-    label: "Local Ollama (Free, $0)",
-    endpoint: "http://127.0.0.1:11434/v1",
-    defaultBase: "qwen3:32b",
-    defaultCand: "qwen3:14b",
-    needsKey: false,
-  },
-  {
-    id: "vllm",
-    label: "Local vLLM (Free, $0)",
-    endpoint: "http://127.0.0.1:8000/v1",
-    defaultBase: "Qwen/Qwen3-32B",
-    defaultCand: "Qwen/Qwen3-32B-AWQ",
-    needsKey: false,
-  },
-];
-
 export const LiveAuditView: React.FC = () => {
   const [presetId, setPresetId] = useState(PRESETS[0].id);
   const [providerId, setProviderId] = useState("openrouter");
-  const [endpoint, setEndpoint] = useState(PROVIDER_PRESETS[0].endpoint);
+  const [endpoint, setEndpoint] = useState(BROWSER_PROVIDER_PRESETS[0].endpoint);
   const [apiKey, setApiKey] = useState("");
-  const [baseModel, setBaseModel] = useState(PROVIDER_PRESETS[0].defaultBase);
-  const [candModel, setCandModel] = useState(PROVIDER_PRESETS[0].defaultCand);
-  const [liveModels, setLiveModels] = useState<string[]>([]);
+  const [baseModel, setBaseModel] = useState(BROWSER_PROVIDER_PRESETS[0].defaultBase);
+  const [candModel, setCandModel] = useState(BROWSER_PROVIDER_PRESETS[0].defaultCand);
+  const [liveModels, setLiveModels] = useState<string[]>(() => suggestedModelsForProvider("openrouter"));
   const [fetchingModels, setFetchingModels] = useState(false);
   const [modelsNote, setModelsNote] = useState<string>("");
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<LiveProbeResult[]>([]);
 
   const preset = PRESETS.find((p) => p.id === presetId) || PRESETS[0];
-  const activeProvider = PROVIDER_PRESETS.find((p) => p.id === providerId) || PROVIDER_PRESETS[0];
+  const activeProvider =
+    BROWSER_PROVIDER_PRESETS.find((p) => p.id === providerId) || BROWSER_PROVIDER_PRESETS[0];
 
   const handleProviderChange = (nextId: string) => {
     setProviderId(nextId);
-    setLiveModels([]);
+    setLiveModels(suggestedModelsForProvider(nextId));
     setModelsNote("");
-    const p = PROVIDER_PRESETS.find((x) => x.id === nextId);
+    const p = BROWSER_PROVIDER_PRESETS.find((x) => x.id === nextId);
     if (p) {
       setEndpoint(p.endpoint);
       setBaseModel(p.defaultBase);
@@ -525,7 +435,7 @@ export const LiveAuditView: React.FC = () => {
               onChange={(e) => handleProviderChange(e.target.value)}
               className="cali-input py-2.5 font-medium"
             >
-              {PROVIDER_PRESETS.map((p) => (
+              {BROWSER_PROVIDER_PRESETS.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.label}
                 </option>

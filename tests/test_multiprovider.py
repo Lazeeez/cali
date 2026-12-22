@@ -38,10 +38,10 @@ def test_parse_provider_model_spec_handles_all_providers_and_ollama_tags() -> No
 
 
 def test_multiprovider_pricing_and_safe_strict_capabilities() -> None:
-    assert len(PROVIDER_ENDPOINTS) == 12
-    # Late-2026 frontier & economy rate cards + OpenRouter dot/hyphen normalization
+    assert len(PROVIDER_ENDPOINTS) == 18
+    # Artificial Analysis late-2026 frontier & open-weights rate cards + dot/hyphen normalization
     assert lookup_model_pricing("claude-fable-5-2") == (8.00, 40.00)
-    assert lookup_model_pricing("claude-opus-5-5") == (4.00, 20.00)
+    assert lookup_model_pricing("claude-opus-5-6") == (4.00, 20.00)
     assert lookup_model_pricing("anthropic/claude-sonnet-5.5") == (2.00, 10.00)
     assert lookup_model_pricing("claude-haiku-5-5") == (0.10, 0.50)
     assert lookup_model_pricing("gemini-4-carbon") == (4.00, 20.00)
@@ -50,8 +50,16 @@ def test_multiprovider_pricing_and_safe_strict_capabilities() -> None:
     assert lookup_model_pricing("gemini-3.8-flash") == (0.75, 3.75)
     assert lookup_model_pricing("grok-4.7") == (2.00, 6.00)
     assert lookup_model_pricing("deepseek-v4.1-flash-1214") == (0.14, 0.28)
+    assert lookup_model_pricing("meta/muse-ember-1.1") == (0.07, 0.35)
     assert lookup_model_pricing("mistral-large-4") == (0.70, 2.10)
-    assert lookup_model_pricing("qwen4-max") == (1.45, 4.35)
+    assert lookup_model_pricing("qwen4-max") == (1.50, 4.50)
+    assert lookup_model_pricing("qwen4-flash") == (0.15, 0.45)
+    assert lookup_model_pricing("glm-5.4") == (1.40, 5.08)
+    assert lookup_model_pricing("kimi-k3.1-pro") == (0.23, 8.00)
+    assert lookup_model_pricing("minimax-m4") == (1.20, 3.10)
+    assert lookup_model_pricing("nvidia/nemotron-3.5-lightning") == (0.03, 0.15)
+    assert lookup_model_pricing("command-a-plus") == (0.15, 0.60)
+    assert lookup_model_pricing("amazon/nova-2-lite") == (0.30, 1.20)
     # Legacy rate cards remain supported
     assert lookup_model_pricing("claude-sonnet-4-6") == (3.00, 15.00)
     assert lookup_model_pricing("gemini-2.5-flash") == (0.30, 2.50)
@@ -63,6 +71,12 @@ def test_multiprovider_pricing_and_safe_strict_capabilities() -> None:
         ("https://api.x.ai/v1", "grok-4.7"),
         ("https://api.mistral.ai/v1", "mistral-large-4"),
         ("https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "qwen4-max"),
+        ("https://api.moonshot.ai/v1", "kimi-k3.1-pro"),
+        ("https://api.z.ai/api/paas/v4", "glm-5.4"),
+        ("https://api.minimax.io/v1", "minimax-m4"),
+        ("https://api.cohere.ai/compatibility/v1", "command-a-plus"),
+        ("https://api.fireworks.ai/inference/v1", "qwen4-35b"),
+        ("https://api.cerebras.ai/v1", "llama-4-maverick"),
         ("https://api.groq.com/openai/v1", "llama-4-maverick"),
     ):
         caps = capabilities_for_endpoint(url, model)
@@ -149,6 +163,12 @@ def test_cross_provider_backend_factory(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("XAI_API_KEY", "xai-test")
     monkeypatch.setenv("MISTRAL_API_KEY", "mis-test")
     monkeypatch.setenv("DASHSCOPE_API_KEY", "qwen-test")
+    monkeypatch.setenv("MOONSHOT_API_KEY", "moon-test")
+    monkeypatch.setenv("ZAI_API_KEY", "zai-test")
+    monkeypatch.setenv("MINIMAX_API_KEY", "mm-test")
+    monkeypatch.setenv("COHERE_API_KEY", "coh-test")
+    monkeypatch.setenv("FIREWORKS_API_KEY", "fw-test")
+    monkeypatch.setenv("CEREBRAS_API_KEY", "cer-test")
     monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
 
     anth = _build_live_backend("anthropic:claude-sonnet-5-5@medium")
@@ -173,6 +193,30 @@ def test_cross_provider_backend_factory(monkeypatch: pytest.MonkeyPatch) -> None
     qw = _build_live_backend("qwen:qwen4-max")
     assert isinstance(qw, OpenAICompatBackend)
     assert "dashscope" in qw.base_url
+
+    kimi = _build_live_backend("moonshot:kimi-k3.1-pro")
+    assert isinstance(kimi, OpenAICompatBackend)
+    assert "api.moonshot.ai" in kimi.base_url
+
+    glm = _build_live_backend("zai:glm-5.4")
+    assert isinstance(glm, OpenAICompatBackend)
+    assert "api.z.ai" in glm.base_url
+
+    mm = _build_live_backend("minimax:minimax-m4")
+    assert isinstance(mm, OpenAICompatBackend)
+    assert "api.minimax.io" in mm.base_url
+
+    coh = _build_live_backend("cohere:command-a-plus")
+    assert isinstance(coh, OpenAICompatBackend)
+    assert "api.cohere.ai" in coh.base_url
+
+    fw = _build_live_backend("fireworks:qwen4-35b")
+    assert isinstance(fw, OpenAICompatBackend)
+    assert "api.fireworks.ai" in fw.base_url
+
+    cer = _build_live_backend("cerebras:llama-4-maverick")
+    assert isinstance(cer, OpenAICompatBackend)
+    assert "api.cerebras.ai" in cer.base_url
 
     or_b = _build_live_backend("openrouter:deepseek/deepseek-flash")
     assert isinstance(or_b, OpenAICompatBackend)

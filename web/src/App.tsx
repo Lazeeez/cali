@@ -314,7 +314,7 @@ export const App: React.FC = () => {
 
           <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/70 pt-6 text-[11px] text-zinc-400 dark:border-zinc-800/80 dark:text-zinc-500">
             <span>© {new Date().getFullYear()} Cali · Differential Verification for Tool-Calling Agents</span>
-            <span className="font-mono">12 Providers · BH-FDR α=0.05 · Signed .calidiff.json</span>
+            <span className="font-mono">18 Providers · 50+ Models · BH-FDR α=0.05 · .calidiff.json</span>
           </div>
         </div>
       </footer>
