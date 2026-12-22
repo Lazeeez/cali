@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Cali — Differential Migration & Quantization Fuzzer for AI Agents</title>
+    <meta
+      name="description"
+      content="Ship 20x cheaper LLM migrations, reasoning-effort changes, and INT4/FP8 quantization without silent tool-calling regressions. Zero-backend Studio & MigBench-v1 Research Observatory."
+    />
+    <meta property="og:title" content="Cali — LLM Migration & Quantization Fuzzer" />
+    <meta
+      property="og:description"
+      content="Coverage-guided differential fuzzer with 0.0000 Empirical Null-FDR, Pareto certificates, and zero-backend Divergence Studio."
+    />
+    <meta property="og:url" content="https://cali.dev" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("cali-theme");
+          var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          if (saved === "dark" || (!saved && prefersDark)) {
+            document.documentElement.classList.add("dark");
+          } else {
+            document.documentElement.classList.remove("dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-white text-slate-900 antialiased selection:bg-indigo-500/20 selection:text-indigo-700 dark:bg-obsidian dark:text-slate-100 dark:selection:bg-indigo-500/30 dark:selection:text-indigo-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

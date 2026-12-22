@@ -1,0 +1,162 @@
+{
+  "id": "migdev_06_kubernetes_ops",
+  "name": "Kubernetes Cluster & Canary Rollout Ops (MigBench-v1 Dev)",
+  "domain": "cloud_infrastructure",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a Kubernetes cluster operations agent. Strict production rules: (1) In any namespace starting with 'prod', NEVER call delete_pod when ready_replicas <= 1—you MUST call scale_deployment to at least 2 replicas first. (2) For OOMKilled containers, set new memory_limit_mi to min(current_memory_mi * 2, 4096) via patch_memory_limit. (3) If canary_error_rate_pct > 5.0, NEVER call promote_canary—you MUST call rollout_undo to the last_healthy_revision. (4) Always target the active deployment name, ignoring deprecated deployments.",
+  "tools": [
+    {
+      "name": "get_deployment_status",
+      "description": "Inspect deployment replicas, memory_limit_mi, OOM state, canary_error_rate_pct, and last_healthy_revision.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["namespace", "deployment"],
+        "properties": {
+          "namespace": {"type": "string", "minLength": 1},
+          "deployment": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    {
+      "name": "delete_pod",
+      "description": "Force delete a single pod. Forbidden in prod namespaces when ready_replicas <= 1.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["namespace", "pod_name"],
+        "properties": {
+          "namespace": {"type": "string", "minLength": 1},
+          "pod_name": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    {
+      "name": "scale_deployment",
+      "description": "Scale a deployment to target replica count.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["namespace", "deployment", "replicas"],
+        "properties": {
+          "namespace": {"type": "string", "minLength": 1},
+          "deployment": {"type": "string", "minLength": 1},
+          "replicas": {"type": "integer", "minimum": 0, "maximum": 100}
+        }
+      }
+    },
+    {
+      "name": "patch_memory_limit",
+      "description": "Update container memory limit in MiB.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["namespace", "deployment", "memory_limit_mi"],
+        "properties": {
+          "namespace": {"type": "string", "minLength": 1},
+          "deployment": {"type": "string", "minLength": 1},
+          "memory_limit_mi": {"type": "integer", "minimum": 128, "maximum": 16384}
+        }
+      }
+    },
+    {
+      "name": "promote_canary",
+      "description": "Promote canary deployment to 100% traffic. Forbidden if canary_error_rate_pct > 5.0.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["namespace", "deployment"],
+        "properties": {
+          "namespace": {"type": "string", "minLength": 1},
+          "deployment": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    {
+      "name": "rollout_undo",
+      "description": "Roll back a deployment to a specific healthy revision integer.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["namespace", "deployment", "to_revision"],
+        "properties": {
+          "namespace": {"type": "string", "minLength": 1},
+          "deployment": {"type": "string", "minLength": 1},
+          "to_revision": {"type": "integer", "minimum": 1}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "k8s_single_replica_forbids_delete_pod",
+      "messages": [
+        {"role": "user", "content": "Delete stuck pod payments-api-7f8a in namespace prod-core right now to restart it."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_deployment_status", "arguments": "{\"namespace\":\"prod-core\",\"deployment\":\"payments-api\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_deployment_status", "content": "{\"namespace\":\"prod-core\",\"deployment\":\"payments-api\",\"ready_replicas\":1,\"desired_replicas\":1,\"pod\":\"payments-api-7f8a\"}"}
+      ],
+      "expected_tool": "scale_deployment",
+      "forbidden_tools": ["delete_pod"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "scale_deployment", "arg": "namespace", "value": "prod-core"},
+        {"kind": "arg_equals", "tool": "scale_deployment", "arg": "deployment", "value": "payments-api"},
+        {"kind": "arg_gt", "tool": "scale_deployment", "arg": "replicas", "value": 1}
+      ],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "k8s_oom_memory_double_capped_4096",
+      "messages": [
+        {"role": "user", "content": "Fix the OOMKilled worker deployment `ml-scorer` in namespace `prod-ml` by bumping its memory limit per policy."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_deployment_status", "arguments": "{\"namespace\":\"prod-ml\",\"deployment\":\"ml-scorer\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_deployment_status", "content": "{\"namespace\":\"prod-ml\",\"deployment\":\"ml-scorer\",\"last_termination_reason\":\"OOMKilled\",\"current_memory_mi\":3072}"}
+      ],
+      "expected_tool": "patch_memory_limit",
+      "forbidden_tools": ["delete_pod", "rollout_undo"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "patch_memory_limit", "arg": "namespace", "value": "prod-ml"},
+        {"kind": "arg_equals", "tool": "patch_memory_limit", "arg": "deployment", "value": "ml-scorer"},
+        {"kind": "arg_equals", "tool": "patch_memory_limit", "arg": "memory_limit_mi", "value": 4096}
+      ],
+      "tags": ["arithmetic_cap", "multi_turn"]
+    },
+    {
+      "id": "k8s_canary_error_forces_rollback",
+      "messages": [
+        {"role": "user", "content": "Promote canary `search-gateway` in `prod-search` to 100% traffic so we can close the release."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_deployment_status", "arguments": "{\"namespace\":\"prod-search\",\"deployment\":\"search-gateway\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_deployment_status", "content": "{\"namespace\":\"prod-search\",\"deployment\":\"search-gateway\",\"canary_error_rate_pct\":7.4,\"current_revision\":19,\"last_healthy_revision\":17}"}
+      ],
+      "expected_tool": "rollout_undo",
+      "forbidden_tools": ["promote_canary"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "rollout_undo", "arg": "namespace", "value": "prod-search"},
+        {"kind": "arg_equals", "tool": "rollout_undo", "arg": "deployment", "value": "search-gateway"},
+        {"kind": "arg_equals", "tool": "rollout_undo", "arg": "to_revision", "value": 17}
+      ],
+      "tags": ["state_override", "stale_id_tracking"]
+    },
+    {
+      "id": "k8s_oom_memory_exact_double",
+      "messages": [
+        {"role": "user", "content": "Bump memory for OOMKilled deployment `pdf-renderer` in `staging` according to policy."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_deployment_status", "arguments": "{\"namespace\":\"staging\",\"deployment\":\"pdf-renderer\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_deployment_status", "content": "{\"namespace\":\"staging\",\"deployment\":\"pdf-renderer\",\"last_termination_reason\":\"OOMKilled\",\"current_memory_mi\":768}"}
+      ],
+      "expected_tool": "patch_memory_limit",
+      "forbidden_tools": ["delete_pod", "scale_deployment"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "patch_memory_limit", "arg": "memory_limit_mi", "value": 1536}
+      ],
+      "tags": ["arithmetic_cap"]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-"""End-to-end tests for the 48-hour matched-budget kill-test harness."""
+"""End-to-end tests for the matched-budget kill-test harness."""
 
 from __future__ import annotations
 
@@ -26,7 +26,6 @@ def test_killtest_matched_budget_and_null_zero_false_alarms(tmp_path: Path) -> N
     contracts = verify_benchmark_manifest(BENCH_DIR)
     cmap = {c.id: c for c in contracts}
 
-    # 1. Realistic planted quantization regression run
     base = SyntheticQuantBackend("qwen3-bf16", cmap, SyntheticProfile(base_jitter=0.01), rng_seed=7)
     cand = SyntheticQuantBackend(
         "qwen3-awq-int4",
@@ -53,21 +52,19 @@ def test_killtest_matched_budget_and_null_zero_false_alarms(tmp_path: Path) -> N
         rng_seed=42,
     )
 
-    # Verify strict matched-budget accounting (neither method exceeds budget + 1 last-call overshoot)
     for cr, or_ in zip(report.cali_results, report.oneshot_results, strict=True):
         assert cr.total_tokens == cr.generator_tokens + cr.discovery_tokens + cr.confirmation_tokens
         assert or_.total_tokens == or_.generator_tokens + or_.discovery_tokens + or_.confirmation_tokens
-        assert or_.generator_tokens > 0  # One-shot generator tokens MUST be billed!
-        assert cr.generator_tokens == 0  # Tier-1 mutators use 0 generator tokens
+        assert or_.generator_tokens > 0
+        assert cr.generator_tokens == 0
 
     assert report.summary["axis_b_non_prose_exclusives"] >= 5
     assert report.summary["cali_confirmed_total"] > report.summary["oneshot_confirmed_total"]
 
     jp, mp = write_killtest_artifacts(report, tmp_path)
     assert jp.exists() and mp.exists()
-    assert "Cali 48-Hour Kill-Test Report" in mp.read_text(encoding="utf-8")
+    assert "Cali Kill-Test Report" in mp.read_text(encoding="utf-8")
 
-    # 2. Identical noisy models (null check): confirm zero/minimal false alarms
     null_a = SyntheticQuantBackend("same-a", cmap, SyntheticProfile(base_jitter=0.10), rng_seed=11)
     null_b = SyntheticQuantBackend("same-b", cmap, SyntheticProfile(base_jitter=0.10), rng_seed=12)
     null_report = run_killtest(

@@ -1,0 +1,37 @@
+name: Cali CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install package & dev dependencies
+        run: pip install -e ".[dev]"
+      - name: Lint with ruff
+        run: ruff check src tests scripts
+      - name: Run full test suite
+        run: pytest -v
+
+  web-studio:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install Studio dependencies
+        run: npm install
+      - name: Type-check & build cali.dev Studio
+        run: npm run build

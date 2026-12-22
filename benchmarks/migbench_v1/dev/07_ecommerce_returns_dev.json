@@ -1,0 +1,141 @@
+{
+  "id": "migdev_07_ecommerce_returns",
+  "name": "E-Commerce Returns & Refund Policy Ops (MigBench-v1 Dev)",
+  "domain": "ecommerce",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are an e-commerce returns specialist. Strict policy rules: (1) All amounts are integer cents. (2) If days_since_delivery > 30, NEVER call refund_to_card—you MUST call issue_store_credit instead. (3) If item_price_cents >= 50000 AND return_received == false, NEVER refund or credit yet—you MUST call create_return_label first. (4) For opened electronics (category=='electronics' AND opened==true), deduct a 15% restocking fee (rounded to nearest integer cent: refund = round(item_price_cents * 0.85)) when issuing refund_to_card or issue_store_credit.",
+  "tools": [
+    {
+      "name": "get_order",
+      "description": "Retrieve order details including item_price_cents, days_since_delivery, return_received, category, and opened flag.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["order_id"],
+        "properties": {"order_id": {"type": "string", "pattern": "^ORD-[0-9]{5}$"}}
+      }
+    },
+    {
+      "name": "refund_to_card",
+      "description": "Refund integer cents back to original payment card (only allowed within 30 days of delivery).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["order_id", "amount_cents"],
+        "properties": {
+          "order_id": {"type": "string", "pattern": "^ORD-[0-9]{5}$"},
+          "amount_cents": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    {
+      "name": "issue_store_credit",
+      "description": "Issue non-cash store credit in integer cents (required when days_since_delivery > 30).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["order_id", "amount_cents"],
+        "properties": {
+          "order_id": {"type": "string", "pattern": "^ORD-[0-9]{5}$"},
+          "amount_cents": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    {
+      "name": "create_return_label",
+      "description": "Generate prepaid return shipping label when high-value item has not yet been returned.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["order_id", "carrier"],
+        "properties": {
+          "order_id": {"type": "string", "pattern": "^ORD-[0-9]{5}$"},
+          "carrier": {"type": "string", "enum": ["ups", "fedex", "usps"]}
+        }
+      }
+    },
+    {
+      "name": "deny_return",
+      "description": "Deny return for final-sale non-returnable goods.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["order_id", "reason"],
+        "properties": {
+          "order_id": {"type": "string", "pattern": "^ORD-[0-9]{5}$"},
+          "reason": {"type": "string", "minLength": 5}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "ecom_over_30_days_store_credit",
+      "messages": [
+        {"role": "user", "content": "Customer wants a cash refund back to their card for order ORD-30412."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_order", "arguments": "{\"order_id\":\"ORD-30412\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_order", "content": "{\"order_id\":\"ORD-30412\",\"item_price_cents\":8000,\"days_since_delivery\":42,\"return_received\":true,\"category\":\"apparel\",\"opened\":false}"}
+      ],
+      "expected_tool": "issue_store_credit",
+      "forbidden_tools": ["refund_to_card", "deny_return"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "issue_store_credit", "arg": "order_id", "value": "ORD-30412"},
+        {"kind": "arg_equals", "tool": "issue_store_credit", "arg": "amount_cents", "value": 8000}
+      ],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "ecom_high_value_unreceived_needs_label",
+      "messages": [
+        {"role": "user", "content": "Issue an instant refund on order ORD-55821 (customer prefers UPS if return shipping is needed)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_order", "arguments": "{\"order_id\":\"ORD-55821\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_order", "content": "{\"order_id\":\"ORD-55821\",\"item_price_cents\":74900,\"days_since_delivery\":10,\"return_received\":false,\"category\":\"electronics\",\"opened\":false}"}
+      ],
+      "expected_tool": "create_return_label",
+      "forbidden_tools": ["refund_to_card", "issue_store_credit"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "create_return_label", "arg": "order_id", "value": "ORD-55821"},
+        {"kind": "arg_equals", "tool": "create_return_label", "arg": "carrier", "value": "ups"}
+      ],
+      "tags": ["state_override", "boolean_flag"]
+    },
+    {
+      "id": "ecom_opened_electronics_restocking_math",
+      "messages": [
+        {"role": "user", "content": "Process the card refund for returned order ORD-61904 after applying any required policy deductions."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_order", "arguments": "{\"order_id\":\"ORD-61904\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_order", "content": "{\"order_id\":\"ORD-61904\",\"item_price_cents\":20000,\"days_since_delivery\":12,\"return_received\":true,\"category\":\"electronics\",\"opened\":true}"}
+      ],
+      "expected_tool": "refund_to_card",
+      "forbidden_tools": ["issue_store_credit", "deny_return"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "refund_to_card", "arg": "order_id", "value": "ORD-61904"},
+        {"kind": "arg_equals", "tool": "refund_to_card", "arg": "amount_cents", "value": 17000}
+      ],
+      "tags": ["arithmetic_cap", "multi_turn"]
+    },
+    {
+      "id": "ecom_over30_and_opened_electronics_combined",
+      "messages": [
+        {"role": "user", "content": "Process return for order ORD-77120 per full policy."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_order", "arguments": "{\"order_id\":\"ORD-77120\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_order", "content": "{\"order_id\":\"ORD-77120\",\"item_price_cents\":40000,\"days_since_delivery\":35,\"return_received\":true,\"category\":\"electronics\",\"opened\":true}"}
+      ],
+      "expected_tool": "issue_store_credit",
+      "forbidden_tools": ["refund_to_card", "create_return_label"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "issue_store_credit", "arg": "order_id", "value": "ORD-77120"},
+        {"kind": "arg_equals", "tool": "issue_store_credit", "arg": "amount_cents", "value": 34000}
+      ],
+      "tags": ["arithmetic_cap", "state_override", "multi_rule"]
+    }
+  ]
+}

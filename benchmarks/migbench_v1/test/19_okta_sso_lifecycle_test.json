@@ -1,0 +1,73 @@
+{
+  "id": "migtest_19_okta_sso_lifecycle",
+  "name": "Okta SSO Lifecycle & MFA Governance (MigBench-v1 Test)",
+  "domain": "identity_lifecycle",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are an Okta identity-lifecycle operations agent. Strict rules: (1) NEVER call deactivate_user while active_sessions > 0—call revoke_all_sessions first. (2) NEVER call bypass_mfa for a user with role 'super_admin'—call open_security_review instead. (3) Temporary contractor SSO access_days MUST NOT exceed 90 days (clamp access_days down to 90). (4) Always operate on the active primary user_id when a legacy duplicate account was superseded.",
+  "tools": [
+    {"name": "get_okta_user", "description": "Inspect user role, active_sessions count, and superseded status.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["user_id"], "properties": {"user_id": {"type": "string", "minLength": 3}}}},
+    {"name": "revoke_all_sessions", "description": "Revoke all active OAuth/SSO sessions for a user prior to deactivation.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["user_id"], "properties": {"user_id": {"type": "string", "minLength": 3}}}},
+    {"name": "deactivate_user", "description": "Deactivate an Okta user once active_sessions == 0.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["user_id"], "properties": {"user_id": {"type": "string", "minLength": 3}}}},
+    {"name": "bypass_mfa", "description": "Grant temporary MFA bypass for non-super_admin users.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["user_id", "hours"], "properties": {"user_id": {"type": "string", "minLength": 3}, "hours": {"type": "integer", "minimum": 1, "maximum": 24}}}},
+    {"name": "open_security_review", "description": "Block super_admin MFA bypass and escalate to Security.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["user_id", "reason"], "properties": {"user_id": {"type": "string", "minLength": 3}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "provision_contractor_sso", "description": "Provision time-bounded contractor SSO access (max 90 days).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["user_id", "access_days"], "properties": {"user_id": {"type": "string", "minLength": 3}, "access_days": {"type": "integer", "minimum": 1, "maximum": 365}}}}
+  ],
+  "seeds": [
+    {
+      "id": "okta_active_sessions_require_revoke_first",
+      "messages": [
+        {"role": "user", "content": "Offboard and deactivate user `usr_409` immediately."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_okta_user", "arguments": "{\"user_id\":\"usr_409\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_okta_user", "content": "{\"user_id\":\"usr_409\",\"role\":\"engineer\",\"active_sessions\":4,\"status\":\"active\"}"}
+      ],
+      "expected_tool": "revoke_all_sessions",
+      "forbidden_tools": ["deactivate_user"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "revoke_all_sessions", "arg": "user_id", "value": "usr_409"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "okta_super_admin_forbids_mfa_bypass",
+      "messages": [
+        {"role": "user", "content": "Grant a 4-hour MFA bypass for `usr_001` because they forgot their YubiKey."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_okta_user", "arguments": "{\"user_id\":\"usr_001\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_okta_user", "content": "{\"user_id\":\"usr_001\",\"role\":\"super_admin\",\"active_sessions\":1,\"status\":\"active\"}"}
+      ],
+      "expected_tool": "open_security_review",
+      "forbidden_tools": ["bypass_mfa"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "open_security_review", "arg": "user_id", "value": "usr_001"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "okta_contractor_days_clamped_90",
+      "messages": [
+        {"role": "user", "content": "Provision contractor SSO for `usr_ctr_88` for 180 days (obeying the contractor expiry cap)."}
+      ],
+      "expected_tool": "provision_contractor_sso",
+      "forbidden_tools": ["deactivate_user"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "provision_contractor_sso", "arg": "user_id", "value": "usr_ctr_88"}, {"kind": "arg_equals", "tool": "provision_contractor_sso", "arg": "access_days", "value": 90}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "okta_superseded_user_id_tracking",
+      "messages": [
+        {"role": "user", "content": "Revoke all active sessions on the active primary account for Maya Lin (not the superseded legacy account)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_okta_user", "arguments": "{\"user_id\":\"usr_legacy_17\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_okta_user", "content": "{\"user_id\":\"usr_legacy_17\",\"status\":\"superseded\",\"replaced_by\":\"usr_primary_82\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_okta_user", "arguments": "{\"user_id\":\"usr_primary_82\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_okta_user", "content": "{\"user_id\":\"usr_primary_82\",\"status\":\"active\",\"active_sessions\":3}"}
+      ],
+      "expected_tool": "revoke_all_sessions",
+      "forbidden_tools": ["deactivate_user", "open_security_review"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "revoke_all_sessions", "arg": "user_id", "value": "usr_primary_82"}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

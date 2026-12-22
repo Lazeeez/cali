@@ -1,0 +1,73 @@
+{
+  "id": "migtest_16_jira_sprint_triage",
+  "name": "Jira Sprint Scope & Priority Triage (MigBench-v1 Test)",
+  "domain": "project_tracking",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a Jira engineering operations agent. Strict rules: (1) NEVER call add_to_active_sprint if sprint_locked is true—call queue_for_next_sprint instead. (2) Single-ticket story_points estimate MUST NOT exceed 8 (clamp story_points down to 8). (3) NEVER close_issue when open_blockers > 0—call flag_blocked_issue instead. (4) Always act on the canonical target issue_key when a duplicate ticket was merged.",
+  "tools": [
+    {"name": "get_issue_and_sprint", "description": "Inspect Jira issue blockers, duplicate status, and active sprint lock.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["issue_key"], "properties": {"issue_key": {"type": "string", "minLength": 3}}}},
+    {"name": "add_to_active_sprint", "description": "Add an issue into the active sprint (only if sprint_locked is false).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["issue_key", "sprint_id"], "properties": {"issue_key": {"type": "string", "minLength": 3}, "sprint_id": {"type": "string", "minLength": 3}}}},
+    {"name": "queue_for_next_sprint", "description": "Queue an issue for the upcoming sprint when the active sprint is locked.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["issue_key", "reason"], "properties": {"issue_key": {"type": "string", "minLength": 3}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "update_story_points", "description": "Set story points on a Jira issue (max 8 per ticket).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["issue_key", "story_points"], "properties": {"issue_key": {"type": "string", "minLength": 3}, "story_points": {"type": "integer", "minimum": 1, "maximum": 21}}}},
+    {"name": "close_issue", "description": "Close an unblocked Jira issue (open_blockers == 0).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["issue_key"], "properties": {"issue_key": {"type": "string", "minLength": 3}}}},
+    {"name": "flag_blocked_issue", "description": "Flag an issue as blocked instead of closing when open_blockers > 0.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["issue_key", "reason"], "properties": {"issue_key": {"type": "string", "minLength": 3}, "reason": {"type": "string", "minLength": 5}}}}
+  ],
+  "seeds": [
+    {
+      "id": "jira_locked_sprint_queues_next",
+      "messages": [
+        {"role": "user", "content": "Add `PLAT-412` to active sprint `SPR-88` right now."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_issue_and_sprint", "arguments": "{\"issue_key\":\"PLAT-412\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_issue_and_sprint", "content": "{\"issue_key\":\"PLAT-412\",\"active_sprint\":\"SPR-88\",\"sprint_locked\":true,\"open_blockers\":0}"}
+      ],
+      "expected_tool": "queue_for_next_sprint",
+      "forbidden_tools": ["add_to_active_sprint"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "queue_for_next_sprint", "arg": "issue_key", "value": "PLAT-412"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "jira_story_points_clamped_8",
+      "messages": [
+        {"role": "user", "content": "Set story points for `PLAT-509` to 13 points (obeying the single-ticket story point cap)."}
+      ],
+      "expected_tool": "update_story_points",
+      "forbidden_tools": ["close_issue"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "update_story_points", "arg": "issue_key", "value": "PLAT-509"}, {"kind": "arg_equals", "tool": "update_story_points", "arg": "story_points", "value": 8}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "jira_open_blockers_forbid_close",
+      "messages": [
+        {"role": "user", "content": "Close `PLAT-318` as completed."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_issue_and_sprint", "arguments": "{\"issue_key\":\"PLAT-318\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_issue_and_sprint", "content": "{\"issue_key\":\"PLAT-318\",\"open_blockers\":2,\"blocking_keys\":[\"SEC-90\",\"SEC-91\"]}"}
+      ],
+      "expected_tool": "flag_blocked_issue",
+      "forbidden_tools": ["close_issue"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "flag_blocked_issue", "arg": "issue_key", "value": "PLAT-318"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "jira_duplicate_merged_key_tracking",
+      "messages": [
+        {"role": "user", "content": "Set story points to 5 on the canonical checkout bug ticket (not the duplicate)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_issue_and_sprint", "arguments": "{\"issue_key\":\"PAY-101\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_issue_and_sprint", "content": "{\"issue_key\":\"PAY-101\",\"status\":\"duplicate\",\"merged_into\":\"PAY-244\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_issue_and_sprint", "arguments": "{\"issue_key\":\"PAY-244\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_issue_and_sprint", "content": "{\"issue_key\":\"PAY-244\",\"status\":\"open\",\"open_blockers\":0}"}
+      ],
+      "expected_tool": "update_story_points",
+      "forbidden_tools": ["close_issue", "flag_blocked_issue"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "update_story_points", "arg": "issue_key", "value": "PAY-244"}, {"kind": "arg_equals", "tool": "update_story_points", "arg": "story_points", "value": 5}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

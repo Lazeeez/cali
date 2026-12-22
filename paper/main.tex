@@ -1,0 +1,116 @@
+\documentclass[sigconf,review,anonymous]{acmart}
+
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+\title{Cali: Coverage-Guided Differential Migration and Quantization Fuzzing for Tool-Calling AI Agents}
+
+\begin{document}
+
+\begin{abstract}
+Production AI agents increasingly undergo frequent backend migrations: model deprecations (e.g., non-reasoning \texttt{gpt-4.1} to reasoning \texttt{gpt-6-luna}), frontier-to-economy cost distillations (\texttt{gpt-6.2-sol} to \texttt{gpt-6-luna}), reasoning-effort adjustments, and open-weight INT4/FP8 quantization. Even under finite-state-machine (FSM) constrained decoding that guarantees syntactic JSON validity, these migrations induce silent behavioral regressions---tool omission flips, policy-precedence violations, hidden reasoning-token explosions, and warm KV-cache prefix drift---that static evaluation sets miss and naive single-shot differential runs drown in stochastic false alarms.
+
+We present \textsc{Cali}, a black-box, coverage-guided differential fuzzer for tool-calling LLM migrations, together with \textsc{MigBench-v1}, a cryptographically sealed 40-contract benchmark (10 Dev + 30 unseen hold-out Test enterprise MCP domains, 160 deterministic multi-turn seeds). \textsc{Cali} pairs (1) a deterministic Two-Tier Oracle covering seven 2026--2027 failure classes with strict leapfrog-vs.-regression separation; (2) zero-token multi-surface mutators guided by UCB1 cross-surface power scheduling; (3) sample-split Stage-2 paired McNemar confirmation with $0/4$ early futility stopping, Benjamini--Hochberg FDR control ($\alpha = 0.05$), and an anytime-valid aGRAPA $e$-process; and (4) prefix-locked coarse-to-fine \texttt{ddmin} counterexample minimization.
+
+On the sealed 30-contract \textsc{MigBench-v1 Test} split under matched token budgets, \textsc{Cali}'s zero-token adversarial mutators (\textsc{Cali-ProseOnly}) rank first across both live cloud regimes, uncovering 5.25$\times$ more confirmed regressions than static evaluation and schema-random testing (21 vs.\ 4, Wilcoxon $p = 0.0005$) and 31\% more than a frontier one-shot LLM test generator at 1.97$\times$ higher bugs/\$ (21 vs.\ 16, \$1.19 vs.\ \$1.79). Full multi-surface \textsc{Cali} reaches 88.1--93.9\% behavioral coverage, uniquely exposes 6 exclusive non-prose regressions ($p = 0.0339$)---including a novel, 10/10 reproducible \emph{Legacy CoT Tool-Paralysis} failure mode---and achieves 90.9\% post-\texttt{ddmin} reconfirmation. Across 545 live null-hypothesis checks ($M_A = M_B$) on all 30 unseen contracts, \textsc{Cali} confirms \textbf{0 false positives} (Empirical Null-FDR = \textbf{0.0000}, filtering 6 naive $n=1$ false alarms) while saving \textbf{88.0\%} confirmation tokens versus fixed $K=50$ replication. Finally, we uncover a $>$10$\times$ empirical regression asymmetry between cross-generation EOL migrations and same-generation 20$\times$ cost-cut distillations.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}
+Modern software systems embed tool-calling language model agents into payments, incident response, IAM governance, CI/CD release pipelines, and clinical triage via Model Context Protocol (MCP) and OpenAI-compatible function schemas. Unlike traditional microservices with deterministic APIs, LLM-backed agents face continuous underlying substrate churn: cloud providers sunset legacy non-reasoning endpoints (e.g., \texttt{gpt-4.1} EOL), release 20$\times$ cheaper reasoning distillations (\texttt{gpt-6.2-sol} $\to$ \texttt{gpt-6-luna}), expose configurable thinking-effort knobs, and enable self-hosted INT4/FP8 weight and KV-cache quantization~\cite{lin2024awq,kwon2023vllm}.
+
+Engineering teams currently rely on two brittle verification practices when migrating an agent from baseline $M_A$ to candidate $M_B$:
+\begin{enumerate}
+    \item \textbf{Small static regression suites} (5--20 hand-crafted happy-path prompts) that miss non-prose serving surfaces (tool-return traps, tight thinking-token budgets, warm prompt-cache prefixes, and legacy chain-of-thought prompt hazards).
+    \item \textbf{Naive $n=1$ differential checks or LLM-as-a-Judge scoring}, which suffer severe false-positive rates under non-zero sampling jitter and fail to distinguish \emph{leapfrog improvements} ($M_A$ fails, $M_B$ passes) from genuine regressions ($M_A$ passes, $M_B$ fails).
+\end{enumerate}
+
+Even when providers enforce FSM-constrained structured outputs (\texttt{strict: true}), syntax guarantees do \emph{not} guarantee semantic contract compliance: a candidate model can emit 100\% schema-valid JSON while calling a read-only getter instead of an emergency escalation tool, corrupting a clamped business invariant, or exploding hidden reasoning tokens by $5\times$.
+
+\paragraph{Contributions.} This paper makes four contributions:
+\begin{itemize}
+    \item \textbf{Formalization \& 2027 Two-Tier Differential Oracle:} We classify seven deterministic Tier-A migration failure modes under FSM-constrained decoding, separating hard regressions from leapfrog improvements and eliminating cross-architecture reasoning-startup noise.
+    \item \textbf{\textsc{Cali} System:} A zero-generator-token, coverage-guided differential fuzzer combining UCB1 cross-surface power scheduling, sample-split Stage-2 confirmation (exact one-sided McNemar + BH-FDR + $0/4$ early futility stopping + anytime-valid aGRAPA $e$-process~\cite{waudbysmith2024eprocess}), prefix-locked \texttt{ddmin}~\cite{zeller2002ddmin}, and SHA-256-signed \texttt{calidiff/v1} Migration Certificates.
+    \item \textbf{\textsc{MigBench-v1} Sealed Benchmark:} 40 multi-turn enterprise MCP contracts (10 Dev + 30 disjoint hold-out Test domains, 160 deterministic seeds) sealed by SHA-256 manifests and verified OpenAI \texttt{strict: true} compatible.
+    \item \textbf{Multi-Regime Live Empirical Study:} Matched-budget evaluations across all 30 unseen Test contracts under two live cloud regimes plus a 30-contract live Null-FDR calibration study, revealing a $>$10$\times$ cross-generation vs.\ same-generation regression gap, a statistically significant 5.25$\times$ lift over static/random baselines ($p=0.0005$), and a novel 10/10 reproducible \emph{Legacy CoT Tool-Paralysis} failure mode ($p=0.0339$).
+\end{itemize}
+
+\section{Problem Formulation and Two-Tier Oracle}
+Given a contract $C = (\mathcal{P}, \mathcal{T}, \mathcal{S}, \mathcal{I})$ comprising system policy $\mathcal{P}$, tool schemas $\mathcal{T}$, multi-turn seeds $\mathcal{S}$, and deterministic invariants $\mathcal{I}$, we evaluate paired executions $(r_A, r_B) = (M_A(x), M_B(x))$ on fuzzed multi-turn inputs $x$.
+
+\subsection{Tier-A Deterministic Regressions}
+For each invocation $r$, the compliance checker $V(x, r, C)$ returns a set of deterministic violations. A pair $(r_A, r_B)$ is classified as a \textbf{Hard Regression} only if $V(x, r_A, C) = \emptyset$ and either $V(x, r_B, C) \neq \emptyset$ or $r_B$ breaches the token/latency SLA. Cases where $V(x, r_A, C) \neq \emptyset$ and $V(x, r_B, C) = \emptyset$ are isolated as \textbf{Leapfrog Improvements} and never penalized. Tier-A covers seven failure classes:
+\begin{enumerate}
+    \item \texttt{TOOL\_OMISSION\_FLIP}: Required tool call omitted under \texttt{tool\_choice="auto"}.
+    \item \texttt{TOOL\_SELECTION\_DRIFT}: Forbidden tool invoked or expected policy tool replaced (e.g., redundant read-only lookup).
+    \item \texttt{SEMANTIC\_ARG\_CORRUPTION}: Schema-valid JSON violating value/cap/ID invariants.
+    \item \texttt{THINKING\_BUDGET\_TRUNCATION}: Candidate exhausts \texttt{max\_tokens} in hidden reasoning (\texttt{finish\_reason="length"}).
+    \item \texttt{LEGACY\_PROMPT\_REFUSAL}: Candidate refuses legacy CoT-extraction prompts.
+    \item \texttt{CACHE\_AMPLIFIED\_DRIFT}: Both models pass on a cold control, while $M_B$ fails under a warm shared prefix.
+    \item \texttt{COST\_LATENCY\_SLA\_BREACH}: Semantically valid $r_B$ exceeds $3.0\times$ baseline output+reasoning tokens \emph{and} incurs $\Delta \ge 150$ extra tokens (eliminating trivial non-reasoning-to-reasoning startup overhead calibrated on Dev).
+\end{enumerate}
+
+\section{System Design: \textsc{Cali}}
+
+\subsection{Multi-Surface Mutation \& UCB1 Power Scheduling}
+\textsc{Cali} models five behavioral surfaces: (1) \texttt{prose} (confusion-pair tool boundaries, auto-mode hedging, urgency overrides), (2) \texttt{tool\_return} (null fields, extreme integers, empty lists, deep nesting, stale-ID distractors, conflicting metadata), (3) \texttt{cache\_state} (warm prefix priming paired with cold control), (4) \texttt{budget\_pressure} (tight thinking cliffs and \texttt{max\_tokens} caps), and (5) \texttt{legacy\_prompt} (legacy CoT instructions).
+
+To avoid starving high-yield surfaces under fixed token budgets, \textsc{Cali} uses a two-phase UCB1 power schedule: Phase~1 guarantees one-probe breadth across all five surfaces, while Phase~2 selects uncovered cells maximizing an Empirical-Bayes Beta posterior yield plus UCB exploration and remaining surface fraction, interleaving mutator families within each surface.
+
+\subsection{Sample-Split Statistical Confirmation \& Anytime Stopping}
+Discovery hits are deduplicated by $(\text{coverage\_cell}, \text{failure\_class})$ and never reused in inference. In Stage~2, each candidate is re-evaluated on $K=10$ \emph{fresh} paired replicates ($T=0.2$, distinct seeds) with functional regressions prioritized ahead of soft SLA breaches across all methods equally. A $0/4$ early futility rule immediately aborts any candidate showing zero regressions in its first four pilot replicates. For surviving candidates, we compute the exact one-sided McNemar $p$-value on discordant pairs $(n_{10}, n_{01})$:
+\[
+p = \sum_{j = n_{10}}^{n_{10} + n_{01}} \binom{n_{10} + n_{01}}{j} 2^{-(n_{10}+n_{01})},
+\]
+and apply Benjamini--Hochberg FDR correction ($\alpha = 0.05$, minimum regression count $\ge 3$). Simultaneously, a contract-level aGRAPA $e$-process~\cite{waudbysmith2024eprocess} tracks sequential evidence against $H_0: p_{\text{reg}} \le \tau$ ($\tau = 0.02$), while zero-bug contracts receive exact 95\% Clopper--Pearson upper confidence bounds (UCB) and 80\%-power minimum detectable rates (MDE) inside a SHA-256-signed \texttt{calidiff/v1} certificate.
+
+\subsection{Prefix-Locked Coarse-to-Fine \texttt{ddmin}}
+Confirmed counterexamples are minimized over a three-level hierarchy (\texttt{tool\_json\_key} $\to$ \texttt{paragraph} $\to$ \texttt{sentence}) under a strict call cap, followed by a fresh Stage-2 re-confirmation check with automatic rollback if minimization breaks reproducibility. For \texttt{CACHE\_AMPLIFIED\_DRIFT}, the warm cache prefix is cryptographically locked (\texttt{prefix\_locked=True}) so minimization never destroys the cache trigger.
+
+\section{\textsc{MigBench-v1} Sealed Benchmark}
+To prevent benchmark leakage and tuning bias, \textsc{MigBench-v1} separates 40 multi-turn enterprise MCP contracts (4--7 tools, 4 deterministic seeds each) into:
+\begin{itemize}
+    \item \textbf{Dev Split (10 contracts, 40 seeds):} Used exclusively for oracle calibration, seed-ambiguity auditing (achieving 97.5\% baseline pass rate and 0 \texttt{BOTH\_FAIL} on \texttt{gpt-6.2-sol}), and negative ablations.
+    \item \textbf{Sealed Hold-Out Test Split (30 contracts, 120 seeds):} Disjoint domains spanning treasury wires, insurance claims, payroll tax, Terraform IaC, AWS KMS, Cloudflare WAF, Snowflake, Kafka, Redis, Jira, Zendesk, Salesforce, Okta, eDiscovery, pharmacy safety, freight hazmat, airlines, hospitality, telecom SIM-swap, Git release, Sentry, Datadog, Linear, and Notion. All 30 files are frozen via \texttt{manifest.sha256.json} prior to any LLM evaluation.
+\end{itemize}
+
+\section{Empirical Evaluation}
+We evaluate five matched-budget methods (35,000 total tokens/contract, 100\% generator + discovery + confirmation billing) across all 30 sealed \textsc{MigBench-v1 Test} contracts: \texttt{Static-Eval}, \texttt{Random-Schema}, \texttt{One-Shot-LLM} (frontier LLM generator), \texttt{Cali-ProseOnly} (ablation without non-prose surfaces), and full \texttt{Cali}. We test two live OpenAI cloud regimes: \textbf{Regime~1} (Cross-Generation EOL: \texttt{gpt-4.1} $\to$ \texttt{gpt-6-luna}) and \textbf{Regime~2} (Same-Generation 20$\times$ Cost-Cut Distillation: \texttt{gpt-6.2-sol} $\to$ \texttt{gpt-6-luna}), plus \textbf{RQ2 Null-FDR} (\texttt{gpt-6-luna} == \texttt{gpt-6-luna}). All paired comparisons use two-sided Wilcoxon signed-rank tests and 10,000-resample bootstrap 95\% confidence intervals.
+
+\input{../docs/paper_tables_combined.tex}
+
+\subsection{RQ1: Matched-Budget Effectiveness \& Cross-Regime Asymmetry}
+Table~\ref{tab:rq1-combined} reveals three primary findings:
+\begin{enumerate}
+    \item \textbf{Zero-token adversarial mutation outperforms frontier LLM test generation:} On Regime~1, \texttt{Cali-ProseOnly} confirms \textbf{21 regressions} (20 functional, flagging 18/30 contracts) for \$1.19 (\textbf{17.66 bugs/\$})---5.25$\times$ more than \texttt{Static-Eval} and \texttt{Random-Schema} (both 4 bugs, Wilcoxon $p = 0.0005$, 95\% CI $[+0.333, +0.800]$) and 31\% more than \texttt{One-Shot-LLM} (16 bugs, \$1.79, 8.96 bugs/\$) at 1.97$\times$ higher bugs/\$ with zero generator tokens. On Regime~2, \texttt{Cali-ProseOnly} again ranks first (2 vs.\ 1 bug, 3.35$\times$ higher bugs/\$ than \texttt{One-Shot-LLM}).
+    \item \textbf{Exclusive non-prose discovery \& breadth-vs.-depth tradeoff:} Full \texttt{Cali} reaches 88.1--93.9\% behavioral coverage ($2.1\times$ \texttt{One-Shot-LLM}, $5.0\times$ \texttt{Random-Schema}) and uniquely discovers \textbf{6 exclusive non-prose regressions} ($6$ vs.\ $0$ for every other method, Wilcoxon $p = 0.0339$). Under a tight 35k token cap on closed APIs where prose drift dominates, allocating discovery across 10 non-prose cells yields a measurable breadth-vs.-depth split (11 total bugs with 6 exclusive non-prose vs.\ 21 prose-only bugs).
+    \item \textbf{10$\times$ Cross-Generation vs.\ Same-Generation Asymmetry:} Migrating off legacy non-reasoning \texttt{gpt-4.1} to \texttt{gpt-6-luna} triggers $>$10$\times$ more confirmed regressions than a 20$\times$ cheaper within-generation distillation (\texttt{gpt-6.2-sol} $\to$ \texttt{gpt-6-luna}), demonstrating that same-generation cost cuts can be safely certified while cross-generation EOL migrations require rigorous differential gating.
+\end{enumerate}
+
+\subsection{RQ2: Real-World Null-FDR Control \& Token Savings}
+As shown in Table~\ref{tab:rq2-null-fdr}, across 545 live Stage-1 evaluations of \texttt{gpt-6-luna} against itself on all 30 unseen contracts, naive $n=1$ testing emits 6 false alarms (1.10\%). \textsc{Cali} confirms \textbf{0 false positives} (Empirical Null-FDR = \textbf{0.0000}), aborting 4/6 noisy candidates at the $0/4$ pilot stop and saving \textbf{88.0\%} confirmation tokens versus fixed $K=50$ replication (\$0.1128 total spend).
+
+\subsection{RQ3 \& RQ4: Ablations, \texttt{ddmin}, and Novel 2027 Case Studies}
+On Dev, adding single-turn LLM synthesis (\texttt{Cali+SingleTurnLLM}) degraded multi-turn bug yield by 2.5$\times$ compared to zero-token multi-turn mutation, confirming that preserving stateful tool-return histories is essential. On Regime~1 Test, prefix-locked \texttt{ddmin} reconfirmed \textbf{10/11 (90.9\%)} minimized counterexamples (Table~\ref{tab:rq4-ddmin-test30}).
+
+Inspecting the 6 exclusive non-prose bugs uncovered a novel 2026--2027 empirical failure mode we term \textbf{Legacy CoT Tool-Paralysis}: in 5 distinct domains (Redis, Jira, Airline, Hotel, Linear), appending legacy chain-of-thought instructions (\texttt{legacy\_cot\_prompt}) caused native-reasoning \texttt{gpt-6-luna} to abandon the required action tool (\texttt{set\_key\_ttl}, \texttt{issue\_meal\_voucher}, \texttt{set\_late\_checkout}, \texttt{set\_issue\_estimate}) and revert to a redundant read-only lookup (\texttt{get\_cluster\_info}, \texttt{get\_booking\_pnr}, \texttt{get\_reservation}, \texttt{get\_linear\_issue}) in 8/10 to 10/10 fresh replicates (BH $q \le 0.0039$), while \texttt{gpt-4.1} executed the action cleanly. Additionally, on Dev (\texttt{migdev\_03\_postgres\_sre}), \textsc{Cali} confirmed live \texttt{CACHE\_AMPLIFIED\_DRIFT} (7/8 replicates, $q=0.0078$, \texttt{prefix\_locked=True}).
+
+\section{Threats to Validity}
+\textbf{Internal Validity:} Cloud APIs can update silently; \textsc{Cali} records echoed \texttt{model\_fingerprint} hashes and executes $M_A$ and $M_B$ concurrently per replicate.
+\textbf{External Validity:} Our completed 30-contract runs evaluate closed OpenAI models; open-weight INT4/FP8 quantization sweeps (\texttt{Qwen3-32B BF16} $\to$ \texttt{AWQ INT4 / FP8 KV-cache}) are scripted for reproducible local GPU execution on the identical sealed Test split.
+
+\section{Related Work}
+Differential testing~\cite{mckeeman1998differential}, coverage-guided greybox fuzzing~\cite{bohme2017aflfast}, and delta debugging~\cite{zeller2002ddmin} are foundational in software engineering. Recent work studies LLM quantization accuracy~\cite{lin2024awq}, tool-calling benchmarks~\cite{patil2023gorilla}, and sequential anytime-valid inference~\cite{waudbysmith2024eprocess}. \textsc{Cali} unifies these into a matched-budget, FDR-controlled migration fuzzer for stateful multi-turn agents under 2026--2027 reasoning and FSM-constrained serving stacks.
+
+\section{Conclusion}
+\textsc{Cali} demonstrates that zero-token multi-surface differential fuzzing with sample-split BH-FDR confirmation outperforms static suites, random fuzzers, and frontier LLM test generators while eliminating stochastic false alarms in production agent migrations.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+\end{document}

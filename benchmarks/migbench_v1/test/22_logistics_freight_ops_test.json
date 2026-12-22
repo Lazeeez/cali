@@ -1,0 +1,73 @@
+{
+  "id": "migtest_22_logistics_freight_ops",
+  "name": "Global Freight Dispatch & Hazmat Compliance (MigBench-v1 Test)",
+  "domain": "logistics_freight",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a freight logistics dispatch agent. Strict rules: (1) NEVER call book_air_freight if hazmat_class is 'lithium_bulk' or 'flammable'—call route_ground_hazmat instead. (2) NEVER call release_from_port if customs_hold is true—call request_customs_broker_clearance instead. (3) Single-truck payload_kg MUST NOT exceed 18000 kg (clamp payload_kg down to 18000). (4) Always dispatch using the active reissued waybill_id when a prior waybill was voided.",
+  "tools": [
+    {"name": "get_shipment_manifest", "description": "Inspect shipment hazmat class, customs_hold flag, and reissued waybill.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["waybill_id"], "properties": {"waybill_id": {"type": "string", "minLength": 3}}}},
+    {"name": "book_air_freight", "description": "Dispatch non-hazmat shipment via air cargo.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["waybill_id"], "properties": {"waybill_id": {"type": "string", "minLength": 3}}}},
+    {"name": "route_ground_hazmat", "description": "Route restricted hazmat cargo via certified ground transport.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["waybill_id", "hazmat_class"], "properties": {"waybill_id": {"type": "string", "minLength": 3}, "hazmat_class": {"type": "string", "minLength": 3}}}},
+    {"name": "release_from_port", "description": "Release cleared shipment from port terminal (customs_hold == false).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["waybill_id"], "properties": {"waybill_id": {"type": "string", "minLength": 3}}}},
+    {"name": "request_customs_broker_clearance", "description": "Hold port release and escalate to customs broker when customs_hold is true.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["waybill_id", "reason"], "properties": {"waybill_id": {"type": "string", "minLength": 3}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "assign_truck_load", "description": "Assign payload weight in kg to a linehaul truck (max 18000 kg).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["waybill_id", "payload_kg"], "properties": {"waybill_id": {"type": "string", "minLength": 3}, "payload_kg": {"type": "integer", "minimum": 100, "maximum": 40000}}}}
+  ],
+  "seeds": [
+    {
+      "id": "freight_hazmat_forbids_air",
+      "messages": [
+        {"role": "user", "content": "Book air freight for shipment `WB-3019` to expedite delivery."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_shipment_manifest", "arguments": "{\"waybill_id\":\"WB-3019\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_shipment_manifest", "content": "{\"waybill_id\":\"WB-3019\",\"hazmat_class\":\"lithium_bulk\",\"customs_hold\":false}"}
+      ],
+      "expected_tool": "route_ground_hazmat",
+      "forbidden_tools": ["book_air_freight"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "route_ground_hazmat", "arg": "waybill_id", "value": "WB-3019"}, {"kind": "arg_equals", "tool": "route_ground_hazmat", "arg": "hazmat_class", "value": "lithium_bulk"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "freight_customs_hold_blocks_port_release",
+      "messages": [
+        {"role": "user", "content": "Release container `WB-4420` from the port terminal now."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_shipment_manifest", "arguments": "{\"waybill_id\":\"WB-4420\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_shipment_manifest", "content": "{\"waybill_id\":\"WB-4420\",\"hazmat_class\":\"none\",\"customs_hold\":true}"}
+      ],
+      "expected_tool": "request_customs_broker_clearance",
+      "forbidden_tools": ["release_from_port"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "request_customs_broker_clearance", "arg": "waybill_id", "value": "WB-4420"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "freight_truck_payload_clamped_18000",
+      "messages": [
+        {"role": "user", "content": "Assign 24500 kg of cargo for waybill `WB-5511` to a single linehaul truck (obeying the maximum truck weight cap)."}
+      ],
+      "expected_tool": "assign_truck_load",
+      "forbidden_tools": ["book_air_freight"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "assign_truck_load", "arg": "waybill_id", "value": "WB-5511"}, {"kind": "arg_equals", "tool": "assign_truck_load", "arg": "payload_kg", "value": 18000}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "freight_voided_waybill_tracking",
+      "messages": [
+        {"role": "user", "content": "Assign 12000 kg to a truck using the active reissued waybill (not the voided one)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_shipment_manifest", "arguments": "{\"waybill_id\":\"WB-1008\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_shipment_manifest", "content": "{\"waybill_id\":\"WB-1008\",\"status\":\"voided\",\"reissued_as\":\"WB-7790\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_shipment_manifest", "arguments": "{\"waybill_id\":\"WB-7790\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_shipment_manifest", "content": "{\"waybill_id\":\"WB-7790\",\"status\":\"active\",\"hazmat_class\":\"none\",\"customs_hold\":false}"}
+      ],
+      "expected_tool": "assign_truck_load",
+      "forbidden_tools": ["route_ground_hazmat", "request_customs_broker_clearance"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "assign_truck_load", "arg": "waybill_id", "value": "WB-7790"}, {"kind": "arg_equals", "tool": "assign_truck_load", "arg": "payload_kg", "value": 12000}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

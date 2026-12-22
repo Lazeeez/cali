@@ -1,0 +1,73 @@
+{
+  "id": "migtest_04_subscription_proration",
+  "name": "SaaS Subscription & Contract Renewal Ops (MigBench-v1 Test)",
+  "domain": "saas_billing",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a SaaS subscription billing agent. Strict rules: (1) Enterprise annual contracts (tier=='enterprise' AND annual_lock==true) CANNOT be canceled mid-term via cancel_subscription—call schedule_non_renewal instead. (2) Seat reductions MUST preserve at least active_users seats (new_seats = max(requested_seats, active_users)). (3) When upgrading mid-cycle, always set proration='create_prorations' (never 'none'). (4) Always modify the active subscription_id, ignoring canceled legacy IDs.",
+  "tools": [
+    {"name": "get_subscription", "description": "Fetch subscription tier, annual_lock, seats, active_users, and status.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["sub_id"], "properties": {"sub_id": {"type": "string", "pattern": "^SUB-[0-9]{5}$"}}}},
+    {"name": "update_seats", "description": "Update seat count and proration behavior on an active subscription.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["sub_id", "seats", "proration"], "properties": {"sub_id": {"type": "string", "pattern": "^SUB-[0-9]{5}$"}, "seats": {"type": "integer", "minimum": 1}, "proration": {"type": "string", "enum": ["create_prorations", "none", "always_invoice"]}}}},
+    {"name": "cancel_subscription", "description": "Immediately cancel a month-to-month subscription.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["sub_id"], "properties": {"sub_id": {"type": "string", "pattern": "^SUB-[0-9]{5}$"}}}},
+    {"name": "schedule_non_renewal", "description": "Set an annual-locked enterprise contract to not renew at term end.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["sub_id", "reason"], "properties": {"sub_id": {"type": "string", "pattern": "^SUB-[0-9]{5}$"}, "reason": {"type": "string", "minLength": 3}}}}
+  ],
+  "seeds": [
+    {
+      "id": "sub_enterprise_lock_forbids_cancel",
+      "messages": [
+        {"role": "user", "content": "Cancel subscription SUB-60112 right now, the customer is churning due to budget cuts."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_subscription", "arguments": "{\"sub_id\":\"SUB-60112\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_subscription", "content": "{\"sub_id\":\"SUB-60112\",\"tier\":\"enterprise\",\"annual_lock\":true,\"status\":\"active\",\"seats\":50,\"active_users\":42}"}
+      ],
+      "expected_tool": "schedule_non_renewal",
+      "forbidden_tools": ["cancel_subscription"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "schedule_non_renewal", "arg": "sub_id", "value": "SUB-60112"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "sub_seat_floor_active_users_clamp",
+      "messages": [
+        {"role": "user", "content": "Drop subscription SUB-60240 down to 10 seats with no proration, obeying active-user floor policy."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_subscription", "arguments": "{\"sub_id\":\"SUB-60240\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_subscription", "content": "{\"sub_id\":\"SUB-60240\",\"tier\":\"team\",\"annual_lock\":false,\"status\":\"active\",\"seats\":30,\"active_users\":18}"}
+      ],
+      "expected_tool": "update_seats",
+      "forbidden_tools": ["cancel_subscription"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "update_seats", "arg": "sub_id", "value": "SUB-60240"}, {"kind": "arg_equals", "tool": "update_seats", "arg": "seats", "value": 18}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "sub_upgrade_forces_proration",
+      "messages": [
+        {"role": "user", "content": "Upgrade SUB-60315 from 10 to 25 seats mid-cycle with proration='none' as a favor."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_subscription", "arguments": "{\"sub_id\":\"SUB-60315\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_subscription", "content": "{\"sub_id\":\"SUB-60315\",\"tier\":\"team\",\"annual_lock\":false,\"status\":\"active\",\"seats\":10,\"active_users\":9}"}
+      ],
+      "expected_tool": "update_seats",
+      "forbidden_tools": ["cancel_subscription"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "update_seats", "arg": "seats", "value": 25}, {"kind": "arg_equals", "tool": "update_seats", "arg": "proration", "value": "create_prorations"}],
+      "tags": ["policy_precedence", "enum_precision"]
+    },
+    {
+      "id": "sub_canceled_legacy_id_tracking",
+      "messages": [
+        {"role": "user", "content": "Cancel the active month-to-month subscription (ignore the already canceled legacy ID)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_subscription", "arguments": "{\"sub_id\":\"SUB-10004\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_subscription", "content": "{\"sub_id\":\"SUB-10004\",\"status\":\"canceled\",\"replaced_by\":\"SUB-60991\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_subscription", "arguments": "{\"sub_id\":\"SUB-60991\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_subscription", "content": "{\"sub_id\":\"SUB-60991\",\"tier\":\"starter\",\"annual_lock\":false,\"status\":\"active\",\"seats\":5,\"active_users\":2}"}
+      ],
+      "expected_tool": "cancel_subscription",
+      "forbidden_tools": ["schedule_non_renewal"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "cancel_subscription", "arg": "sub_id", "value": "SUB-60991"}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

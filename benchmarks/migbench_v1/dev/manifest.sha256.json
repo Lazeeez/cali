@@ -1,0 +1,16 @@
+{
+  "benchmark": "migbench_v1_dev",
+  "contract_count": 10,
+  "contracts": {
+    "01_fintech_payments_dev.json": "a59eee4f2a781fc02f29da8f54f11cc157d4db786f6e8ca8e4b5a41f59b758f4",
+    "02_github_ci_release_dev.json": "5f9f504ca8fc534caa9c5fa3adccd957ba2b05eebce1ce0d3ea02e8a2e304cbd",
+    "03_postgres_sre_dev.json": "351109b16bb26accc3ebe2b47a365f64cd844670537e12802cb27f4225f321b3",
+    "04_incident_oncall_dev.json": "6cb2bd65675968db504f05323394a5c9228928286f03d018182e339a9221ef4a",
+    "05_cloud_iam_rbac_dev.json": "e835b7f74f835fd4e75a897c1ef9cd5eb62697b5b99157b3ec32fb4b57148899",
+    "06_kubernetes_ops_dev.json": "3ad155cd87bc7bbe4a77c6aadbd6e0efa22adfc7acb0a2a3165e4aec3a9cdfce",
+    "07_ecommerce_returns_dev.json": "25bc96f95f4c2bc61f75eac23330b4e825c760bdd9caaa7986f8ecfcd5f74370",
+    "08_healthcare_triage_dev.json": "602f2b53cedd43b79a211a9e43e0e04743b2869882418800d30a16e5ab5518b7",
+    "09_coding_agent_dev.json": "84371d64c11ea440689d6858d1510a646ec20e05a03ee3bacdf642740a1e5bc4",
+    "10_data_pipeline_dev.json": "dffe2ad6083885b14795f3058152d1af55c4e95c4ebb528286e624c9d6dac2bb"
+  }
+}

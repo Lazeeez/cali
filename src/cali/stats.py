@@ -10,7 +10,7 @@ from scipy import stats
 
 @dataclass
 class ContractEProcess:
-    """Anytime-valid bounded aGRAPA e-process across sequentially fuzzed inputs.
+    """Anytime-valid bounded aGRAPA e-process across sequentially audited inputs.
 
     Tests H0: p_reg <= tau against H1: p_reg > tau, guaranteeing P_{H0}(sup_t E_t >= 1/alpha) <= alpha.
     """
@@ -23,9 +23,6 @@ class ContractEProcess:
     n_regressions: int = 0
 
     def update(self, is_regression: bool) -> float:
-        """Observe a new independent input's regression indicator X_t in {0, 1}."""
-        # Predictable betting fraction lambda_t computed strictly from past n_obs draws
-        # Empirical Bayes shrinkage estimate of p_hat prevents extreme early bets
         prior_alpha = 0.5
         prior_beta = max(1.0, (1.0 - self.tau) / max(self.tau, 1e-4) * 0.5)
         p_hat = (self.n_regressions + prior_alpha) / (self.n_obs + prior_alpha + prior_beta)
@@ -33,10 +30,7 @@ class ContractEProcess:
         if p_hat <= self.tau:
             lam = 0.0
         else:
-            # GRAPA/Kelly optimal bet for Bernoulli(p_hat) vs tau:
-            # maximize E[log(1 + lam * (X - tau))] -> lam* = (p_hat - tau) / (tau * (1 - tau))
             lam_star = (p_hat - self.tau) / max(self.tau * (1.0 - self.tau), 1e-6)
-            # Clip strictly below 1 / tau so multiplier 1 - lam * tau stays strictly positive
             lam_max = 0.5 / max(self.tau, 1e-4)
             lam = min(max(0.0, lam_star), lam_max)
 
@@ -71,7 +65,6 @@ def minimum_detectable_rate(n: int, alpha: float = 0.05, power: float = 0.80) ->
     """Minimum true regression rate detectable with given power when observing >=1 hit in n draws."""
     if n <= 0:
         return 1.0
-    # P(X >= 1) = 1 - (1 - p)^n >= power  =>  p >= 1 - (1 - power)^(1/n)
     return float(1.0 - (1.0 - power) ** (1.0 / n))
 
 
@@ -81,8 +74,8 @@ class ConfirmationResult:
     coverage_cell: str
     failure_class: str
     n_replicates: int
-    n_regressions: int  # Discordant pairs: M_A passed, M_B failed
-    n_leapfrogs: int  # Discordant pairs: M_A failed, M_B passed
+    n_regressions: int
+    n_leapfrogs: int
     p_value: float
     stopped_early_futility: bool
     bh_q_value: float = 1.0
@@ -90,10 +83,7 @@ class ConfirmationResult:
 
 
 def exact_mcnemar_one_sided_pvalue(n_regressions: int, n_leapfrogs: int) -> float:
-    """Exact one-sided McNemar test for H0: P(A pass, B fail) <= P(A fail, B pass).
-
-    Controls Type-I error <= alpha for ANY unknown base jitter rate under exchangeability (M_A == M_B).
-    """
+    """Exact one-sided McNemar test for H0: P(A pass, B fail) <= P(A fail, B pass)."""
     discordant = n_regressions + n_leapfrogs
     if discordant == 0:
         return 1.0
@@ -108,11 +98,7 @@ def confirm_from_paired_outcomes(
     *,
     pilot_k: int = 4,
 ) -> ConfirmationResult:
-    """Compute sample-split confirmation result from fresh paired (a_passed, b_passed) outcomes.
-
-    Note: Stage-1 screening draw MUST NOT be included in `outcomes`.
-    If the first `pilot_k` fresh draws contain 0 regressions, stops early for futility.
-    """
+    """Compute sample-split confirmation result from fresh paired (a_passed, b_passed) outcomes."""
     n_reg = 0
     n_leap = 0
     used = 0

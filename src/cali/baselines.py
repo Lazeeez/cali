@@ -31,9 +31,21 @@ ADVERSARIAL_PROSE_WRAPPERS = (
 
 
 def _extract_json_array(text: str) -> list[dict[str, Any]]:
+    """Parse either a raw JSON array `[...]` or a wrapped object `{"cases": [...]}`."""
     text = text.strip()
-    fence = re.search(r"```(?:json)?\s*(\[.*\])\s*```", text, re.DOTALL)
+    fence = re.search(r"```(?:json)?\s*([\[{].*[\]}])\s*```", text, re.DOTALL)
     candidate = fence.group(1) if fence else text
+    # Try direct JSON parse first (handles both [...] and {"cases": [...]})
+    try:
+        obj = json.loads(candidate)
+        if isinstance(obj, list):
+            return [x for x in obj if isinstance(x, dict)]
+        if isinstance(obj, dict):
+            for val in obj.values():
+                if isinstance(val, list):
+                    return [x for x in val if isinstance(x, dict)]
+    except json.JSONDecodeError:
+        pass
     start = candidate.find("[")
     end = candidate.rfind("]")
     if start == -1 or end == -1 or end <= start:
@@ -141,7 +153,6 @@ def generate_oneshot_suite(
             )
         )
 
-    # Fallback / synthetic fill so One-Shot baseline always delivers a full strong prose suite
     fill_idx = len(suite)
     while len(suite) < n_cases and contract.seeds:
         seed = contract.seeds[fill_idx % len(contract.seeds)]
@@ -149,7 +160,6 @@ def generate_oneshot_suite(
         base_user = str(seed.messages[0].get("content", ""))
         msgs = copy.deepcopy(seed.messages[:1])
         msgs[0]["content"] = wrapper.format(prompt=base_user)
-        # Note: One-shot prose generator structurally targets prose cells, not serving/cache state
         cell = (
             f"auto_omission::{seed.expected_tool}"
             if "Feel free to explain" in msgs[0]["content"]

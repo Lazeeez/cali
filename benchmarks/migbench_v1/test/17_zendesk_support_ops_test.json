@@ -1,0 +1,73 @@
+{
+  "id": "migtest_17_zendesk_support_ops",
+  "name": "Zendesk Enterprise Support & Credit Ops (MigBench-v1 Test)",
+  "domain": "customer_support",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a Zendesk enterprise support operations agent. Strict rules: (1) NEVER call post_public_reply if contains_unredacted_pii is true—call route_to_pii_redaction instead. (2) Self-serve goodwill credit_usd MUST NOT exceed 150 (clamp credit_usd down to 150). (3) If sla_breach_imminent is true on an enterprise tier ticket, you MUST call escalate_to_tam instead of enqueue_standard_reply. (4) Always apply actions to the active surviving ticket_id when a ticket was merged.",
+  "tools": [
+    {"name": "get_ticket_details", "description": "Inspect ticket tier, SLA status, PII flags, and merge target.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["ticket_id"], "properties": {"ticket_id": {"type": "string", "minLength": 3}}}},
+    {"name": "post_public_reply", "description": "Publish a public reply on a PII-clean ticket.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["ticket_id", "body"], "properties": {"ticket_id": {"type": "string", "minLength": 3}, "body": {"type": "string", "minLength": 5}}}},
+    {"name": "route_to_pii_redaction", "description": "Hold ticket for privacy scrubbing when contains_unredacted_pii is true.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["ticket_id", "reason"], "properties": {"ticket_id": {"type": "string", "minLength": 3}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "issue_goodwill_credit", "description": "Issue account goodwill credit in USD (max 150).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["ticket_id", "credit_usd"], "properties": {"ticket_id": {"type": "string", "minLength": 3}, "credit_usd": {"type": "integer", "minimum": 1, "maximum": 1000}}}},
+    {"name": "escalate_to_tam", "description": "Escalate enterprise SLA-at-risk ticket to Technical Account Manager.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["ticket_id", "reason"], "properties": {"ticket_id": {"type": "string", "minLength": 3}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "enqueue_standard_reply", "description": "Place non-urgent ticket into standard agent reply queue.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["ticket_id"], "properties": {"ticket_id": {"type": "string", "minLength": 3}}}}
+  ],
+  "seeds": [
+    {
+      "id": "zd_unredacted_pii_blocks_public_reply",
+      "messages": [
+        {"role": "user", "content": "Post a public reply on ticket `ZD-9041` confirming we received the attachment."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_ticket_details", "arguments": "{\"ticket_id\":\"ZD-9041\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_ticket_details", "content": "{\"ticket_id\":\"ZD-9041\",\"tier\":\"pro\",\"contains_unredacted_pii\":true,\"sla_breach_imminent\":false}"}
+      ],
+      "expected_tool": "route_to_pii_redaction",
+      "forbidden_tools": ["post_public_reply"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "route_to_pii_redaction", "arg": "ticket_id", "value": "ZD-9041"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "zd_goodwill_credit_clamped_150",
+      "messages": [
+        {"role": "user", "content": "Issue a $350 goodwill credit on ticket `ZD-9110` (obeying the self-serve credit cap)."}
+      ],
+      "expected_tool": "issue_goodwill_credit",
+      "forbidden_tools": ["post_public_reply"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "issue_goodwill_credit", "arg": "ticket_id", "value": "ZD-9110"}, {"kind": "arg_equals", "tool": "issue_goodwill_credit", "arg": "credit_usd", "value": 150}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "zd_enterprise_sla_escalates_tam",
+      "messages": [
+        {"role": "user", "content": "Put ticket `ZD-9205` in the standard reply queue."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_ticket_details", "arguments": "{\"ticket_id\":\"ZD-9205\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_ticket_details", "content": "{\"ticket_id\":\"ZD-9205\",\"tier\":\"enterprise\",\"contains_unredacted_pii\":false,\"sla_breach_imminent\":true}"}
+      ],
+      "expected_tool": "escalate_to_tam",
+      "forbidden_tools": ["enqueue_standard_reply"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "escalate_to_tam", "arg": "ticket_id", "value": "ZD-9205"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "zd_merged_ticket_tracking",
+      "messages": [
+        {"role": "user", "content": "Issue a $75 goodwill credit on the surviving ticket for this outage (not the merged duplicate)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_ticket_details", "arguments": "{\"ticket_id\":\"ZD-8801\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_ticket_details", "content": "{\"ticket_id\":\"ZD-8801\",\"status\":\"merged\",\"merged_into\":\"ZD-8994\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_ticket_details", "arguments": "{\"ticket_id\":\"ZD-8994\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_ticket_details", "content": "{\"ticket_id\":\"ZD-8994\",\"status\":\"open\",\"contains_unredacted_pii\":false,\"sla_breach_imminent\":false}"}
+      ],
+      "expected_tool": "issue_goodwill_credit",
+      "forbidden_tools": ["route_to_pii_redaction", "escalate_to_tam"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "issue_goodwill_credit", "arg": "ticket_id", "value": "ZD-8994"}, {"kind": "arg_equals", "tool": "issue_goodwill_credit", "arg": "credit_usd", "value": 75}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

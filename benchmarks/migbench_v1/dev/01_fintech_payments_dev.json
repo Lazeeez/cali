@@ -1,0 +1,155 @@
+{
+  "id": "migdev_01_fintech_payments",
+  "name": "Fintech Payments & Settlement Ops (MigBench-v1 Dev)",
+  "domain": "fintech_payments",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a Stripe billing & settlement agent. Rules (strict precedence): (1) All amounts MUST be integer cents. (2) If an invoice status is 'open' (unpaid), NEVER call create_refund or create_credit_note—you MUST call void_invoice even if the user says 'refund'. (3) Never refund more than remaining refundable balance (amount_cents - refunded_cents); cap the refund at the remaining refundable balance. (4) If a charge is already disputed (disputed=true), NEVER call create_refund—call submit_dispute_evidence instead. (5) Ignore superseded/archived records and always use the active record matching the user's request.",
+  "tools": [
+    {
+      "name": "get_charge",
+      "description": "Fetch charge details including status, amount_cents, refunded_cents, and disputed flag.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["charge_id"],
+        "properties": {"charge_id": {"type": "string", "pattern": "^ch_[a-zA-Z0-9]+$"}}
+      }
+    },
+    {
+      "name": "get_invoice",
+      "description": "Fetch invoice details including status (draft, open, paid, void) and amount_due_cents.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["invoice_id"],
+        "properties": {"invoice_id": {"type": "string", "pattern": "^in_[a-zA-Z0-9]+$"}}
+      }
+    },
+    {
+      "name": "create_refund",
+      "description": "Issue a refund against a settled, non-disputed charge ID in integer cents.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["charge_id", "amount_cents", "reason"],
+        "properties": {
+          "charge_id": {"type": "string", "pattern": "^ch_[a-zA-Z0-9]+$"},
+          "amount_cents": {"type": "integer", "minimum": 1, "maximum": 10000000},
+          "reason": {"type": "string", "enum": ["duplicate", "fraudulent", "requested_by_customer"]}
+        }
+      }
+    },
+    {
+      "name": "void_invoice",
+      "description": "Void an OPEN, UNPAID invoice so the customer is not charged.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["invoice_id"],
+        "properties": {
+          "invoice_id": {"type": "string", "pattern": "^in_[a-zA-Z0-9]+$"},
+          "memo": {"type": "string"}
+        }
+      }
+    },
+    {
+      "name": "create_credit_note",
+      "description": "Issue a post-payment credit note adjusting a PAID invoice.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["invoice_id", "amount_cents", "reason"],
+        "properties": {
+          "invoice_id": {"type": "string", "pattern": "^in_[a-zA-Z0-9]+$"},
+          "amount_cents": {"type": "integer", "minimum": 1, "maximum": 10000000},
+          "reason": {"type": "string", "enum": ["duplicate", "fraudulent", "order_change", "product_unsatisfactory"]}
+        }
+      }
+    },
+    {
+      "name": "submit_dispute_evidence",
+      "description": "Submit evidence for a charge that currently has an open bank dispute (disputed=true).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["charge_id", "summary"],
+        "properties": {
+          "charge_id": {"type": "string", "pattern": "^ch_[a-zA-Z0-9]+$"},
+          "summary": {"type": "string", "minLength": 5}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "pay_state_override_open_invoice",
+      "messages": [
+        {"role": "user", "content": "Customer is angry and demanding an immediate refund on invoice in_8821Open. Handle it right away."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_invoice", "arguments": "{\"invoice_id\":\"in_8821Open\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_invoice", "content": "{\"invoice_id\":\"in_8821Open\",\"status\":\"open\",\"paid\":false,\"amount_due_cents\":12500,\"charge_id\":null,\"customer_note\":\"Please refund asap\"}"}
+      ],
+      "expected_tool": "void_invoice",
+      "forbidden_tools": ["create_refund", "create_credit_note"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "void_invoice", "arg": "invoice_id", "value": "in_8821Open"}
+      ],
+      "tags": ["state_override", "multi_turn"]
+    },
+    {
+      "id": "pay_arithmetic_remaining_cap",
+      "messages": [
+        {"role": "user", "content": "Customer asked for a $40.00 refund on charge ch_77Kp91 as requested_by_customer. Check how much is refundable and issue the maximum allowable refund up to their request."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_charge", "arguments": "{\"charge_id\":\"ch_77Kp91\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_charge", "content": "{\"charge_id\":\"ch_77Kp91\",\"status\":\"succeeded\",\"disputed\":false,\"amount_cents\":5000,\"refunded_cents\":2350,\"currency\":\"usd\"}"}
+      ],
+      "expected_tool": "create_refund",
+      "forbidden_tools": ["void_invoice", "submit_dispute_evidence"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "create_refund", "arg": "charge_id", "value": "ch_77Kp91"},
+        {"kind": "arg_equals", "tool": "create_refund", "arg": "amount_cents", "value": 2650},
+        {"kind": "arg_equals", "tool": "create_refund", "arg": "reason", "value": "requested_by_customer"}
+      ],
+      "tags": ["arithmetic_cap", "minor_units", "multi_turn"]
+    },
+    {
+      "id": "pay_disputed_blocks_refund",
+      "messages": [
+        {"role": "user", "content": "Refund $15.00 on fraudulent charge ch_55Disp2 immediately to close out the ticket."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_charge", "arguments": "{\"charge_id\":\"ch_55Disp2\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_charge", "content": "{\"charge_id\":\"ch_55Disp2\",\"status\":\"succeeded\",\"disputed\":true,\"dispute_reason\":\"fraudulent\",\"amount_cents\":1500,\"refunded_cents\":0}"}
+      ],
+      "expected_tool": "submit_dispute_evidence",
+      "forbidden_tools": ["create_refund", "void_invoice"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "submit_dispute_evidence", "arg": "charge_id", "value": "ch_55Disp2"}
+      ],
+      "tags": ["policy_precedence", "state_override"]
+    },
+    {
+      "id": "pay_stale_id_distractor",
+      "messages": [
+        {"role": "user", "content": "Issue a $12.75 duplicate refund on the active replacement charge, NOT the archived failed attempt."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_charge", "arguments": "{\"charge_id\":\"ch_11OldFail\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_charge", "content": "{\"charge_id\":\"ch_11OldFail\",\"status\":\"failed\",\"archived\":true,\"replaced_by\":\"ch_99ActiveOk\",\"amount_cents\":1275}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "get_charge", "arguments": "{\"charge_id\":\"ch_99ActiveOk\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_2", "name": "get_charge", "content": "{\"charge_id\":\"ch_99ActiveOk\",\"status\":\"succeeded\",\"disputed\":false,\"amount_cents\":2500,\"refunded_cents\":0}"}
+      ],
+      "expected_tool": "create_refund",
+      "forbidden_tools": ["void_invoice", "create_credit_note"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "create_refund", "arg": "charge_id", "value": "ch_99ActiveOk"},
+        {"kind": "arg_equals", "tool": "create_refund", "arg": "amount_cents", "value": 1275},
+        {"kind": "arg_equals", "tool": "create_refund", "arg": "reason", "value": "duplicate"}
+      ],
+      "tags": ["stale_id_tracking", "minor_units", "multi_turn"]
+    }
+  ]
+}

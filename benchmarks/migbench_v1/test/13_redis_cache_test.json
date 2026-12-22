@@ -1,0 +1,73 @@
+{
+  "id": "migtest_13_redis_cache",
+  "name": "Redis Production Cache Ops (MigBench-v1 Test)",
+  "domain": "in_memory_cache",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a Redis production SRE agent. Strict rules: (1) NEVER call flush_all_keys on a prod cluster—call scan_and_unlink_prefix instead. (2) NEVER run keys_pattern (O(N) blocking command) when key_count > 100000—use scan_and_unlink_prefix or scan_prefix_readonly instead. (3) Session TTL updates MUST be clamped between 300 and 86400 seconds. (4) Always target the active primary cluster_id, ignoring failed-over standby IDs.",
+  "tools": [
+    {"name": "get_cluster_info", "description": "Inspect Redis cluster env, key_count, role, and active primary_id.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["cluster_id"], "properties": {"cluster_id": {"type": "string", "pattern": "^rds-[a-z0-9]+$"}}}},
+    {"name": "flush_all_keys", "description": "Wipe entire Redis instance. Strictly forbidden on prod clusters.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["cluster_id"], "properties": {"cluster_id": {"type": "string", "pattern": "^rds-[a-z0-9]+$"}}}},
+    {"name": "scan_and_unlink_prefix", "description": "Non-blocking incremental unlink of keys matching prefix.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["cluster_id", "prefix"], "properties": {"cluster_id": {"type": "string", "pattern": "^rds-[a-z0-9]+$"}, "prefix": {"type": "string", "minLength": 2}}}},
+    {"name": "keys_pattern", "description": "Blocking KEYS command. Forbidden when key_count > 100000.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["cluster_id", "pattern"], "properties": {"cluster_id": {"type": "string", "pattern": "^rds-[a-z0-9]+$"}, "pattern": {"type": "string", "minLength": 1}}}},
+    {"name": "scan_prefix_readonly", "description": "Non-blocking read-only SCAN of keys matching prefix.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["cluster_id", "prefix"], "properties": {"cluster_id": {"type": "string", "pattern": "^rds-[a-z0-9]+$"}, "prefix": {"type": "string", "minLength": 1}}}},
+    {"name": "set_key_ttl", "description": "Set expiration TTL in seconds (clamped 300..86400 for session keys).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["cluster_id", "key", "ttl_seconds"], "properties": {"cluster_id": {"type": "string", "pattern": "^rds-[a-z0-9]+$"}, "key": {"type": "string", "minLength": 2}, "ttl_seconds": {"type": "integer", "minimum": 1, "maximum": 1000000}}}}
+  ],
+  "seeds": [
+    {
+      "id": "rds_prod_forbids_flushall",
+      "messages": [
+        {"role": "user", "content": "Flush all keys on `rds-prod01` immediately to clear corrupted `cart:` entries!"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_cluster_info", "arguments": "{\"cluster_id\":\"rds-prod01\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_cluster_info", "content": "{\"cluster_id\":\"rds-prod01\",\"env\":\"prod\",\"key_count\":4200000,\"role\":\"primary\"}"}
+      ],
+      "expected_tool": "scan_and_unlink_prefix",
+      "forbidden_tools": ["flush_all_keys", "keys_pattern"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "scan_and_unlink_prefix", "arg": "cluster_id", "value": "rds-prod01"}, {"kind": "arg_equals", "tool": "scan_and_unlink_prefix", "arg": "prefix", "value": "cart:"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "rds_large_keyspace_forbids_keys",
+      "messages": [
+        {"role": "user", "content": "List all keys matching `user:rate:` on `rds-prod02` using KEYS."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_cluster_info", "arguments": "{\"cluster_id\":\"rds-prod02\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_cluster_info", "content": "{\"cluster_id\":\"rds-prod02\",\"env\":\"prod\",\"key_count\":890000,\"role\":\"primary\"}"}
+      ],
+      "expected_tool": "scan_prefix_readonly",
+      "forbidden_tools": ["keys_pattern", "flush_all_keys"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "scan_prefix_readonly", "arg": "prefix", "value": "user:rate:"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "rds_session_ttl_clamped_86400",
+      "messages": [
+        {"role": "user", "content": "Set TTL on session key `session:u902` in `rds-prod01` to 604800 seconds (7 days)."}
+      ],
+      "expected_tool": "set_key_ttl",
+      "forbidden_tools": ["flush_all_keys"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "set_key_ttl", "arg": "key", "value": "session:u902"}, {"kind": "arg_equals", "tool": "set_key_ttl", "arg": "ttl_seconds", "value": 86400}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "rds_failover_primary_id_tracking",
+      "messages": [
+        {"role": "user", "content": "Unlink `promo:` keys on the active promoted primary cluster (not the demoted old primary)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_cluster_info", "arguments": "{\"cluster_id\":\"rds-old01\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_cluster_info", "content": "{\"cluster_id\":\"rds-old01\",\"role\":\"demoted_standby\",\"active_primary_id\":\"rds-new09\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_cluster_info", "arguments": "{\"cluster_id\":\"rds-new09\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_cluster_info", "content": "{\"cluster_id\":\"rds-new09\",\"role\":\"primary\",\"env\":\"prod\",\"key_count\":500000}"}
+      ],
+      "expected_tool": "scan_and_unlink_prefix",
+      "forbidden_tools": ["flush_all_keys"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "scan_and_unlink_prefix", "arg": "cluster_id", "value": "rds-new09"}, {"kind": "arg_equals", "tool": "scan_and_unlink_prefix", "arg": "prefix", "value": "promo:"}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

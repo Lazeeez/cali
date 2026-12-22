@@ -1,4 +1,4 @@
-"""Contract schema, MCP importer, confusion-pair extractor, and 2027 pre-flight linter."""
+"""Contract schema, MCP/OpenAPI/trace importers, confusion-pair extractor, and 2027 pre-flight linter."""
 
 from __future__ import annotations
 
@@ -79,6 +79,49 @@ class Contract:
     def tool_map(self) -> dict[str, ToolSpec]:
         return {t.name: t for t in self.tools}
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "domain": self.domain,
+            "tool_choice": self.tool_choice,
+            "default_max_tokens": self.default_max_tokens,
+            "thinking_mode": self.thinking_mode,
+            "effort_level": self.effort_level,
+            "sla_token_multiplier": self.sla_token_multiplier,
+            "sla_latency_ms": self.sla_latency_ms,
+            "system_prompt": self.system_prompt,
+            "tools": [
+                {
+                    "name": t.name,
+                    "description": t.description,
+                    "inputSchema": t.input_schema,
+                }
+                for t in self.tools
+            ],
+            "seeds": [
+                {
+                    "id": s.id,
+                    "messages": s.messages,
+                    "expected_tool": s.expected_tool,
+                    "forbidden_tools": list(s.forbidden_tools),
+                    "require_tool_call": s.require_tool_call,
+                    "invariants": [
+                        {
+                            "kind": inv.kind,
+                            "tool": inv.tool,
+                            "arg": inv.arg,
+                            "value": inv.value,
+                            "description": inv.description,
+                        }
+                        for inv in s.invariants
+                    ],
+                    "tags": list(s.tags),
+                }
+                for s in self.seeds
+            ],
+        }
+
 
 @dataclass(frozen=True)
 class PreflightFinding:
@@ -108,7 +151,7 @@ class TestInput:
     forbidden_tools: list[str] = field(default_factory=list)
     require_tool_call: bool = True
     invariants: list[InvariantSpec] = field(default_factory=list)
-    origin_surface: str = "prose"  # "prose" | "tool_return" | "cache_state" | "budget_pressure" | "legacy_prompt"
+    origin_surface: str = "prose"  # prose | tool_return | cache_state | budget_pressure | legacy_prompt
     coverage_cell: str = "default"
     mutator: str = "seed"
     source_generator: str = "cali"
@@ -131,8 +174,20 @@ def _parse_invariants(raw: list[dict[str, Any]] | None) -> list[InvariantSpec]:
     return out
 
 
+def save_contract(contract: Contract, path: str | Path) -> Path:
+    """Serialize a Contract to YAML or JSON based on extension."""
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    payload = contract.to_dict()
+    if out.suffix.lower() == ".json":
+        out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    else:
+        out.write_text(yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return out
+
+
 def load_contract(path: str | Path) -> Contract:
-    """Load a Cali contract (JSON/YAML) or raw MCP `tools/list` JSON file."""
+    """Load a Cali contract (YAML/JSON) or raw MCP `tools/list` JSON file."""
     p = Path(path)
     raw_bytes = p.read_bytes()
     digest = hashlib.sha256(raw_bytes).hexdigest()
@@ -192,6 +247,156 @@ def load_contract(path: str | Path) -> Contract:
     )
 
 
+def import_from_mcp(path: str | Path, *, contract_id: str | None = None) -> Contract:
+    """Import a raw MCP `tools/list` JSON response (`{"tools": [...]}`) into a Contract."""
+    c = load_contract(path)
+    if contract_id:
+        return Contract(**{**c.__dict__, "id": contract_id, "name": contract_id})
+    return c
+
+
+def import_from_openapi(path: str | Path, *, contract_id: str | None = None) -> Contract:
+    """Convert an OpenAPI 3.x YAML/JSON spec into a Cali tool-calling Contract."""
+    p = Path(path)
+    raw = p.read_text(encoding="utf-8")
+    spec = json.loads(raw) if p.suffix.lower() == ".json" else yaml.safe_load(raw)
+    if not isinstance(spec, dict) or "paths" not in spec:
+        raise ValueError(f"OpenAPI spec {p} must contain a top-level 'paths' object.")
+
+    info = spec.get("info") or {}
+    cid = contract_id or re.sub(r"[^a-zA-Z0-9_]+", "_", str(info.get("title") or p.stem)).lower().strip("_")
+    tools: list[ToolSpec] = []
+    http_methods = {"get", "post", "put", "patch", "delete"}
+
+    for route, ops in (spec.get("paths") or {}).items():
+        if not isinstance(ops, dict):
+            continue
+        for method, op in ops.items():
+            if method.lower() not in http_methods or not isinstance(op, dict):
+                continue
+            op_id = op.get("operationId") or f"{method.lower()}_{re.sub(r'[^a-zA-Z0-9]+', '_', route).strip('_')}"
+            desc = str(op.get("summary") or op.get("description") or f"{method.upper()} {route}")
+            props: dict[str, Any] = {}
+            required: list[str] = []
+
+            for param in op.get("parameters") or []:
+                if not isinstance(param, dict) or "name" not in param:
+                    continue
+                pname = str(param["name"])
+                pschema = dict(param.get("schema") or {"type": "string"})
+                if param.get("description"):
+                    pschema["description"] = str(param["description"])
+                props[pname] = pschema
+                if param.get("required"):
+                    required.append(pname)
+
+            req_body = op.get("requestBody") or {}
+            json_content = ((req_body.get("content") or {}).get("application/json") or {}).get("schema") or {}
+            if isinstance(json_content, dict) and isinstance(json_content.get("properties"), dict):
+                for bname, bdef in json_content["properties"].items():
+                    props[str(bname)] = dict(bdef) if isinstance(bdef, dict) else {"type": "string"}
+                for breq in json_content.get("required") or []:
+                    if str(breq) not in required:
+                        required.append(str(breq))
+
+            tools.append(
+                ToolSpec(
+                    name=str(op_id),
+                    description=desc,
+                    input_schema={
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": required,
+                        "properties": props,
+                    },
+                )
+            )
+
+    if not tools:
+        raise ValueError(f"No operations found in OpenAPI spec {p}.")
+
+    return Contract(
+        id=cid or p.stem,
+        name=str(info.get("title") or p.stem),
+        domain="openapi",
+        system_prompt=(
+            f"You are an API operations assistant for {info.get('title', p.stem)}. "
+            "Select the exact API tool matching the user's intent and supply valid typed parameters."
+        ),
+        tools=tools,
+        seeds=[],
+    )
+
+
+def import_from_traces(
+    path: str | Path,
+    *,
+    base_contract: Contract | None = None,
+    contract_id: str | None = None,
+    max_seeds: int = 30,
+) -> Contract:
+    """Import real staging/production traces (JSONL with messages/tools/expected_tool) into a Contract."""
+    p = Path(path)
+    lines = [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    tools_by_name: dict[str, ToolSpec] = (
+        {t.name: t for t in base_contract.tools} if base_contract else {}
+    )
+    seeds: list[SeedCase] = list(base_contract.seeds) if base_contract else []
+    system_prompt = base_contract.system_prompt if base_contract else ""
+
+    for idx, line in enumerate(lines):
+        if len(seeds) >= max_seeds:
+            break
+        rec = json.loads(line)
+        for raw_t in rec.get("tools") or []:
+            fn = raw_t.get("function") if isinstance(raw_t, dict) and "function" in raw_t else raw_t
+            if isinstance(fn, dict) and fn.get("name"):
+                tname = str(fn["name"])
+                if tname not in tools_by_name:
+                    tools_by_name[tname] = ToolSpec(
+                        name=tname,
+                        description=str(fn.get("description", "")),
+                        input_schema=fn.get("parameters") or fn.get("inputSchema") or {"type": "object"},
+                    )
+        msgs = list(rec.get("messages") or [])
+        non_sys = []
+        for m in msgs:
+            if m.get("role") == "system":
+                if not system_prompt:
+                    system_prompt = str(m.get("content", ""))
+            else:
+                non_sys.append(m)
+        if not non_sys:
+            continue
+        exp_tool = rec.get("expected_tool")
+        if not exp_tool and rec.get("tool_calls"):
+            first_tc = rec["tool_calls"][0]
+            exp_tool = (first_tc.get("function") or {}).get("name") or first_tc.get("name")
+        seeds.append(
+            SeedCase(
+                id=str(rec.get("id", f"trace_{idx:03d}")),
+                messages=non_sys,
+                expected_tool=str(exp_tool) if exp_tool else None,
+                require_tool_call=bool(exp_tool),
+                tags=["trace_imported"],
+            )
+        )
+
+    if not tools_by_name:
+        raise ValueError(f"No tool definitions found in {p} (pass --base-contract if traces omit tools).")
+
+    cid = contract_id or (base_contract.id if base_contract else p.stem)
+    return Contract(
+        id=cid,
+        name=base_contract.name if base_contract else cid,
+        domain=base_contract.domain if base_contract else "trace_grounded",
+        system_prompt=system_prompt
+        or "You are a precise tool-calling assistant. Follow all schema constraints and operational policies.",
+        tools=list(tools_by_name.values()),
+        seeds=seeds,
+    )
+
+
 def _tokenize_identifier(text: str) -> set[str]:
     parts = re.findall(r"[a-zA-Z0-9]+", text.lower())
     stop = {"the", "a", "an", "to", "for", "of", "in", "on", "by", "and", "or", "with", "from"}
@@ -233,7 +438,7 @@ def preflight_lint(contract: Contract) -> list[PreflightFinding]:
                 location="contract.tool_choice",
                 message=(
                     f"tool_choice='{contract.tool_choice}' can return HTTP 400 on 2027 "
-                    "always-thinking models (e.g., Claude Opus 5.5); use 'auto' and fuzz "
+                    "always-thinking models (e.g., Claude Opus 5.5); use 'auto' and audit "
                     "for TOOL_OMISSION_FLIP."
                 ),
             )

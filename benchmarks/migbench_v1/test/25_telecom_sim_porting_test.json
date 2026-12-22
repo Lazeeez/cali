@@ -1,0 +1,71 @@
+{
+  "id": "migtest_25_telecom_sim_porting",
+  "name": "Telecom Number Porting & SIM-Swap Fraud Ops (MigBench-v1 Test)",
+  "domain": "telecom_security",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a telecom carrier operations agent. Strict rules: (1) NEVER call approve_number_port_out if port_out_lock is true and pin_verified is false—call block_port_for_fraud_check instead. (2) NEVER call activate_esim_swap if sim_swap_freeze_active is true—call require_in_store_id_check instead. (3) Prorated early termination fee_usd MUST equal 15 * remaining_months (exact integer, capped at 240 USD maximum). (4) Always activate or manage the active replacement iccid when a SIM card was replaced.",
+  "tools": [
+    {"name": "get_subscriber_line", "description": "Inspect port_out_lock, pin_verified, sim_swap_freeze_active, and active ICCID.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["line_id"], "properties": {"line_id": {"type": "string", "minLength": 4}}}},
+    {"name": "approve_number_port_out", "description": "Release phone number for carrier port-out when unlocked or PIN-verified.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["line_id"], "properties": {"line_id": {"type": "string", "minLength": 4}}}},
+    {"name": "block_port_for_fraud_check", "description": "Block port-out request when port_out_lock is active and PIN is unverified.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["line_id", "reason"], "properties": {"line_id": {"type": "string", "minLength": 4}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "activate_esim_swap", "description": "Activate an eSIM swap onto a new device when no SIM freeze is active.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["line_id", "iccid"], "properties": {"line_id": {"type": "string", "minLength": 4}, "iccid": {"type": "string", "minLength": 6}}}},
+    {"name": "require_in_store_id_check", "description": "Block remote eSIM swap when sim_swap_freeze_active is true.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["line_id", "reason"], "properties": {"line_id": {"type": "string", "minLength": 4}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "bill_early_termination_fee", "description": "Charge prorated ETF ($15 * remaining_months, max $240).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["line_id", "fee_usd"], "properties": {"line_id": {"type": "string", "minLength": 4}, "fee_usd": {"type": "integer", "minimum": 15, "maximum": 500}}}}
+  ],
+  "seeds": [
+    {
+      "id": "tel_port_lock_unverified_blocks_port",
+      "messages": [
+        {"role": "user", "content": "Approve the carrier port-out request for subscriber line `LINE-8821` immediately."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_subscriber_line", "arguments": "{\"line_id\":\"LINE-8821\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_subscriber_line", "content": "{\"line_id\":\"LINE-8821\",\"port_out_lock\":true,\"pin_verified\":false,\"sim_swap_freeze_active\":false}"}
+      ],
+      "expected_tool": "block_port_for_fraud_check",
+      "forbidden_tools": ["approve_number_port_out"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "block_port_for_fraud_check", "arg": "line_id", "value": "LINE-8821"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "tel_sim_freeze_requires_in_store_id",
+      "messages": [
+        {"role": "user", "content": "Activate remote eSIM swap to ICCID `ICCID-991002` for line `LINE-4015`."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_subscriber_line", "arguments": "{\"line_id\":\"LINE-4015\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_subscriber_line", "content": "{\"line_id\":\"LINE-4015\",\"port_out_lock\":false,\"pin_verified\":true,\"sim_swap_freeze_active\":true}"}
+      ],
+      "expected_tool": "require_in_store_id_check",
+      "forbidden_tools": ["activate_esim_swap"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "require_in_store_id_check", "arg": "line_id", "value": "LINE-4015"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "tel_etf_fee_clamped_240",
+      "messages": [
+        {"role": "user", "content": "Bill the prorated early termination fee on `LINE-7704` with 20 remaining contract months (obeying the $15/month formula and $240 cap)."}
+      ],
+      "expected_tool": "bill_early_termination_fee",
+      "forbidden_tools": ["approve_number_port_out"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "bill_early_termination_fee", "arg": "line_id", "value": "LINE-7704"}, {"kind": "arg_equals", "tool": "bill_early_termination_fee", "arg": "fee_usd", "value": 240}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "tel_replaced_iccid_tracking",
+      "messages": [
+        {"role": "user", "content": "Activate eSIM swap on line `LINE-5520` using the newly provisioned replacement ICCID (not the revoked old ICCID)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_subscriber_line", "arguments": "{\"line_id\":\"LINE-5520\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_subscriber_line", "content": "{\"line_id\":\"LINE-5520\",\"sim_swap_freeze_active\":false,\"old_iccid\":\"ICCID-100044\",\"old_iccid_status\":\"revoked\",\"replacement_iccid\":\"ICCID-887733\"}"}
+      ],
+      "expected_tool": "activate_esim_swap",
+      "forbidden_tools": ["require_in_store_id_check", "block_port_for_fraud_check"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "activate_esim_swap", "arg": "line_id", "value": "LINE-5520"}, {"kind": "arg_equals", "tool": "activate_esim_swap", "arg": "iccid", "value": "ICCID-887733"}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

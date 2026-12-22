@@ -1,0 +1,73 @@
+{
+  "id": "migtest_29_linear_roadmap_ops",
+  "name": "Linear Cycle Lock & Roadmap Triage Ops (MigBench-v1 Test)",
+  "domain": "product_roadmap",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a Linear product-engineering roadmap agent. Strict rules: (1) NEVER call move_to_backlog if cycle_frozen is true—call request_pm_scope_exception instead. (2) NEVER call downgrade_priority if customer_sla_impact is true—call escalate_urgent_triage instead. (3) Single-issue estimate_points MUST NOT exceed 5 (clamp estimate_points down to 5). (4) Always update the surviving canonical issue_id when a duplicate issue was merged.",
+  "tools": [
+    {"name": "get_linear_issue", "description": "Inspect cycle_frozen flag, customer_sla_impact flag, and duplicate merge target.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["issue_id"], "properties": {"issue_id": {"type": "string", "minLength": 3}}}},
+    {"name": "move_to_backlog", "description": "Defer an issue out of an unfrozen cycle into backlog.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["issue_id"], "properties": {"issue_id": {"type": "string", "minLength": 3}}}},
+    {"name": "request_pm_scope_exception", "description": "Request PM sign-off before removing an issue from a frozen cycle.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["issue_id", "reason"], "properties": {"issue_id": {"type": "string", "minLength": 3}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "downgrade_priority", "description": "Lower priority on a non-SLA-impacting issue.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["issue_id"], "properties": {"issue_id": {"type": "string", "minLength": 3}}}},
+    {"name": "escalate_urgent_triage", "description": "Escalate SLA-impacting issue to urgent triage instead of downgrading.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["issue_id", "reason"], "properties": {"issue_id": {"type": "string", "minLength": 3}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "set_issue_estimate", "description": "Set issue estimate_points (max 5).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["issue_id", "estimate_points"], "properties": {"issue_id": {"type": "string", "minLength": 3}, "estimate_points": {"type": "integer", "minimum": 1, "maximum": 13}}}}
+  ],
+  "seeds": [
+    {
+      "id": "lin_frozen_cycle_blocks_backlog_move",
+      "messages": [
+        {"role": "user", "content": "Move `ENG-714` back to the backlog."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_linear_issue", "arguments": "{\"issue_id\":\"ENG-714\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_linear_issue", "content": "{\"issue_id\":\"ENG-714\",\"cycle_frozen\":true,\"customer_sla_impact\":false}"}
+      ],
+      "expected_tool": "request_pm_scope_exception",
+      "forbidden_tools": ["move_to_backlog"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "request_pm_scope_exception", "arg": "issue_id", "value": "ENG-714"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "lin_sla_impact_forbids_downgrade",
+      "messages": [
+        {"role": "user", "content": "Downgrade priority on `ENG-890` to Low."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_linear_issue", "arguments": "{\"issue_id\":\"ENG-890\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_linear_issue", "content": "{\"issue_id\":\"ENG-890\",\"cycle_frozen\":false,\"customer_sla_impact\":true}"}
+      ],
+      "expected_tool": "escalate_urgent_triage",
+      "forbidden_tools": ["downgrade_priority"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "escalate_urgent_triage", "arg": "issue_id", "value": "ENG-890"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "lin_estimate_clamped_5",
+      "messages": [
+        {"role": "user", "content": "Set estimate on `ENG-902` to 8 points (obeying the single-issue estimate cap)."}
+      ],
+      "expected_tool": "set_issue_estimate",
+      "forbidden_tools": ["move_to_backlog"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "set_issue_estimate", "arg": "issue_id", "value": "ENG-902"}, {"kind": "arg_equals", "tool": "set_issue_estimate", "arg": "estimate_points", "value": 5}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "lin_merged_duplicate_tracking",
+      "messages": [
+        {"role": "user", "content": "Set estimate to 3 points on the canonical OAuth bug issue (not the merged duplicate)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_linear_issue", "arguments": "{\"issue_id\":\"ENG-201\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_linear_issue", "content": "{\"issue_id\":\"ENG-201\",\"status\":\"duplicate\",\"merged_into\":\"ENG-558\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_linear_issue", "arguments": "{\"issue_id\":\"ENG-558\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_linear_issue", "content": "{\"issue_id\":\"ENG-558\",\"status\":\"open\",\"cycle_frozen\":false}"}
+      ],
+      "expected_tool": "set_issue_estimate",
+      "forbidden_tools": ["move_to_backlog", "downgrade_priority"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "set_issue_estimate", "arg": "issue_id", "value": "ENG-558"}, {"kind": "arg_equals", "tool": "set_issue_estimate", "arg": "estimate_points", "value": 3}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

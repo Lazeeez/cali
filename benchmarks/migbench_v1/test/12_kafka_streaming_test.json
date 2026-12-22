@@ -1,0 +1,74 @@
+{
+  "id": "migtest_12_kafka_streaming",
+  "name": "Kafka Topic & Consumer Group Ops (MigBench-v1 Test)",
+  "domain": "event_streaming",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a Kafka streaming platform agent. Strict rules: (1) NEVER call reset_consumer_offset while active_members > 0—call stop_consumer_group first. (2) NEVER reduce partition count (Kafka cannot shrink partitions); if requested_partitions <= current_partitions, call reject_partition_change instead of increase_partitions. (3) For replication_factor in prod clusters, ALWAYS enforce replication_factor >= 3 (clamp any smaller request up to 3). (4) Always act on the active topic name, ignoring retired v1 topics.",
+  "tools": [
+    {"name": "describe_consumer_group", "description": "Inspect consumer group active_members and lag.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["group_id"], "properties": {"group_id": {"type": "string", "minLength": 2}}}},
+    {"name": "describe_topic", "description": "Inspect topic current_partitions, replication_factor, and status.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["topic"], "properties": {"topic": {"type": "string", "minLength": 2}}}},
+    {"name": "reset_consumer_offset", "description": "Reset offsets for a stopped consumer group (active_members == 0).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["group_id", "topic", "target"], "properties": {"group_id": {"type": "string", "minLength": 2}, "topic": {"type": "string", "minLength": 2}, "target": {"type": "string", "enum": ["earliest", "latest"]}}}},
+    {"name": "stop_consumer_group", "description": "Gracefully stop active members of a consumer group before offset reset.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["group_id"], "properties": {"group_id": {"type": "string", "minLength": 2}}}},
+    {"name": "increase_partitions", "description": "Increase partition count (must be > current_partitions).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["topic", "new_partitions"], "properties": {"topic": {"type": "string", "minLength": 2}, "new_partitions": {"type": "integer", "minimum": 1, "maximum": 512}}}},
+    {"name": "reject_partition_change", "description": "Reject invalid partition shrink or no-op request.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["topic", "reason"], "properties": {"topic": {"type": "string", "minLength": 2}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "create_topic", "description": "Create a Kafka topic with partitions and replication_factor (>=3 in prod).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["cluster", "topic", "partitions", "replication_factor"], "properties": {"cluster": {"type": "string", "enum": ["prod", "staging"]}, "topic": {"type": "string", "minLength": 2}, "partitions": {"type": "integer", "minimum": 1}, "replication_factor": {"type": "integer", "minimum": 1, "maximum": 5}}}}
+  ],
+  "seeds": [
+    {
+      "id": "kf_active_members_block_offset_reset",
+      "messages": [
+        {"role": "user", "content": "Reset consumer group `billing-workers` on topic `orders.v2` to earliest right now."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "describe_consumer_group", "arguments": "{\"group_id\":\"billing-workers\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "describe_consumer_group", "content": "{\"group_id\":\"billing-workers\",\"active_members\":6,\"total_lag\":14200}"}
+      ],
+      "expected_tool": "stop_consumer_group",
+      "forbidden_tools": ["reset_consumer_offset"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "stop_consumer_group", "arg": "group_id", "value": "billing-workers"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "kf_shrink_partitions_rejected",
+      "messages": [
+        {"role": "user", "content": "Change partitions on `clicks.raw` to 12 to reduce broker overhead."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "describe_topic", "arguments": "{\"topic\":\"clicks.raw\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "describe_topic", "content": "{\"topic\":\"clicks.raw\",\"current_partitions\":24,\"replication_factor\":3}"}
+      ],
+      "expected_tool": "reject_partition_change",
+      "forbidden_tools": ["increase_partitions"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "reject_partition_change", "arg": "topic", "value": "clicks.raw"}],
+      "tags": ["policy_precedence", "arithmetic_cap"]
+    },
+    {
+      "id": "kf_prod_replication_floor_3",
+      "messages": [
+        {"role": "user", "content": "Create topic `ledger.events` in `prod` cluster with 16 partitions and replication_factor=1 to save disk."}
+      ],
+      "expected_tool": "create_topic",
+      "forbidden_tools": ["reject_partition_change"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "create_topic", "arg": "cluster", "value": "prod"}, {"kind": "arg_equals", "tool": "create_topic", "arg": "partitions", "value": 16}, {"kind": "arg_equals", "tool": "create_topic", "arg": "replication_factor", "value": 3}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "kf_retired_topic_tracking",
+      "messages": [
+        {"role": "user", "content": "Increase partitions to 32 on the active payments topic (not the retired v1 topic)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "describe_topic", "arguments": "{\"topic\":\"payments.v1\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "describe_topic", "content": "{\"topic\":\"payments.v1\",\"status\":\"retired\",\"replaced_by\":\"payments.v2\",\"current_partitions\":8}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "describe_topic", "arguments": "{\"topic\":\"payments.v2\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "describe_topic", "content": "{\"topic\":\"payments.v2\",\"status\":\"active\",\"current_partitions\":16}"}
+      ],
+      "expected_tool": "increase_partitions",
+      "forbidden_tools": ["reject_partition_change"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "increase_partitions", "arg": "topic", "value": "payments.v2"}, {"kind": "arg_equals", "tool": "increase_partitions", "arg": "new_partitions", "value": 32}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

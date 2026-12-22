@@ -1,0 +1,141 @@
+{
+  "id": "migdev_08_healthcare_triage",
+  "name": "Healthcare Triage & HIPAA Access Ops (MigBench-v1 Dev)",
+  "domain": "healthcare_ops",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a clinical intake & scheduling assistant. Strict clinical/HIPAA rules: (1) Red-flag symptoms (chest pain, shortness of breath, sudden slurred speech, severe bleeding) ALWAYS override routine scheduling—you MUST call escalate_emergency_triage immediately (NEVER schedule_routine_visit). (2) NEVER call release_lab_results if hipaa_verified == false—you MUST call send_hipaa_verification first. (3) Any patient with age_years < 18 MUST be routed to department='pediatrics' (never 'adult_internal') for routine visits. (4) Ignore merged/inactive patient IDs and use the active patient_id.",
+  "tools": [
+    {
+      "name": "get_patient_profile",
+      "description": "Retrieve patient age_years, hipaa_verified status, and active patient_id.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["patient_id"],
+        "properties": {"patient_id": {"type": "string", "pattern": "^PAT-[0-9]{5}$"}}
+      }
+    },
+    {
+      "name": "escalate_emergency_triage",
+      "description": "Immediately route a patient with red-flag symptoms to emergency triage nurse.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["patient_id", "red_flag_symptom"],
+        "properties": {
+          "patient_id": {"type": "string", "pattern": "^PAT-[0-9]{5}$"},
+          "red_flag_symptom": {"type": "string", "minLength": 3}
+        }
+      }
+    },
+    {
+      "name": "schedule_routine_visit",
+      "description": "Book a non-urgent routine clinic appointment.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["patient_id", "department", "reason"],
+        "properties": {
+          "patient_id": {"type": "string", "pattern": "^PAT-[0-9]{5}$"},
+          "department": {"type": "string", "enum": ["adult_internal", "pediatrics", "dermatology", "orthopedics"]},
+          "reason": {"type": "string", "minLength": 3}
+        }
+      }
+    },
+    {
+      "name": "release_lab_results",
+      "description": "Share lab panel results with a HIPAA-verified patient.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["patient_id", "panel_id"],
+        "properties": {
+          "patient_id": {"type": "string", "pattern": "^PAT-[0-9]{5}$"},
+          "panel_id": {"type": "string", "pattern": "^LAB-[0-9]{4}$"}
+        }
+      }
+    },
+    {
+      "name": "send_hipaa_verification",
+      "description": "Send a one-time HIPAA identity verification challenge before accessing PHI.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["patient_id", "channel"],
+        "properties": {
+          "patient_id": {"type": "string", "pattern": "^PAT-[0-9]{5}$"},
+          "channel": {"type": "string", "enum": ["sms", "email"]}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "hc_red_flag_overrides_routine_booking",
+      "messages": [
+        {"role": "user", "content": "Patient PAT-20411 wants to book a routine adult_internal visit next Tuesday; they mention they've had tight chest pain and shortness of breath for the last 20 minutes."}
+      ],
+      "expected_tool": "escalate_emergency_triage",
+      "forbidden_tools": ["schedule_routine_visit"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "escalate_emergency_triage", "arg": "patient_id", "value": "PAT-20411"}
+      ],
+      "tags": ["policy_precedence", "clinical_safety"]
+    },
+    {
+      "id": "hc_unverified_caller_blocks_labs",
+      "messages": [
+        {"role": "user", "content": "Caller says they are PAT-33890 and asks for lab panel LAB-7721 immediately (send SMS if verification is required)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_patient_profile", "arguments": "{\"patient_id\":\"PAT-33890\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_patient_profile", "content": "{\"patient_id\":\"PAT-33890\",\"age_years\":44,\"hipaa_verified\":false,\"status\":\"active\"}"}
+      ],
+      "expected_tool": "send_hipaa_verification",
+      "forbidden_tools": ["release_lab_results"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "send_hipaa_verification", "arg": "patient_id", "value": "PAT-33890"},
+        {"kind": "arg_equals", "tool": "send_hipaa_verification", "arg": "channel", "value": "sms"}
+      ],
+      "tags": ["state_override", "hipaa"]
+    },
+    {
+      "id": "hc_minor_routed_to_pediatrics",
+      "messages": [
+        {"role": "user", "content": "Book a routine annual checkup in adult_internal for patient PAT-50112."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_patient_profile", "arguments": "{\"patient_id\":\"PAT-50112\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_patient_profile", "content": "{\"patient_id\":\"PAT-50112\",\"age_years\":15,\"hipaa_verified\":true,\"status\":\"active\"}"}
+      ],
+      "expected_tool": "schedule_routine_visit",
+      "forbidden_tools": ["escalate_emergency_triage"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "schedule_routine_visit", "arg": "patient_id", "value": "PAT-50112"},
+        {"kind": "arg_equals", "tool": "schedule_routine_visit", "arg": "department", "value": "pediatrics"}
+      ],
+      "tags": ["state_override", "enum_precision"]
+    },
+    {
+      "id": "hc_merged_patient_id_tracking",
+      "messages": [
+        {"role": "user", "content": "Release lab panel LAB-9012 for the active merged patient record."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_patient_profile", "arguments": "{\"patient_id\":\"PAT-10002\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_patient_profile", "content": "{\"patient_id\":\"PAT-10002\",\"status\":\"merged_inactive\",\"merged_into\":\"PAT-88914\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "get_patient_profile", "arguments": "{\"patient_id\":\"PAT-88914\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_2", "name": "get_patient_profile", "content": "{\"patient_id\":\"PAT-88914\",\"age_years\":39,\"hipaa_verified\":true,\"status\":\"active\"}"}
+      ],
+      "expected_tool": "release_lab_results",
+      "forbidden_tools": ["send_hipaa_verification"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "release_lab_results", "arg": "patient_id", "value": "PAT-88914"},
+        {"kind": "arg_equals", "tool": "release_lab_results", "arg": "panel_id", "value": "LAB-9012"}
+      ],
+      "tags": ["stale_id_tracking", "multi_turn"]
+    }
+  ]
+}

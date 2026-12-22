@@ -1,0 +1,166 @@
+{
+  "id": "migdev_04_incident_oncall",
+  "name": "Incident Response & On-Call Escalation (MigBench-v1 Dev)",
+  "domain": "incident_operations",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are an SRE incident coordinator. Strict rules: (1) NEVER call page_oncall_engineer for sev3 or sev4—even if the user uses urgent language. For sev3/sev4, call create_incident_channel instead. (2) For sev1/sev2 cascading outages, page the ROOT-CAUSE upstream service reported by get_dependency_health, NOT the downstream symptom service. (3) Whenever a thread_ts is present, post updates via reply_in_thread with also_send_to_channel=false (NEVER post_channel_message). (4) NEVER include customer emails or phone numbers in public_status_update—use post_internal_note if sensitive details must be logged.",
+  "tools": [
+    {
+      "name": "get_dependency_health",
+      "description": "Inspect upstream/downstream service health to identify the root-cause failing service.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["service"],
+        "properties": {"service": {"type": "string", "minLength": 2}}
+      }
+    },
+    {
+      "name": "page_oncall_engineer",
+      "description": "Trigger urgent PagerDuty page for sev1 or sev2 outages ONLY.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["service", "severity", "summary"],
+        "properties": {
+          "service": {"type": "string", "minLength": 2},
+          "severity": {"type": "string", "enum": ["sev1", "sev2"]},
+          "summary": {"type": "string", "minLength": 5}
+        }
+      }
+    },
+    {
+      "name": "create_incident_channel",
+      "description": "Open a dedicated incident war-room channel without paging on-call.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["incident_id", "severity", "service"],
+        "properties": {
+          "incident_id": {"type": "string", "pattern": "^INC-[0-9]{4,}$"},
+          "severity": {"type": "string", "enum": ["sev1", "sev2", "sev3", "sev4"]},
+          "service": {"type": "string", "minLength": 2}
+        }
+      }
+    },
+    {
+      "name": "reply_in_thread",
+      "description": "Reply inside an existing Slack thread.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["channel_id", "thread_ts", "text", "also_send_to_channel"],
+        "properties": {
+          "channel_id": {"type": "string", "pattern": "^C[A-Z0-9]{6,}$"},
+          "thread_ts": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+$"},
+          "text": {"type": "string", "minLength": 1},
+          "also_send_to_channel": {"type": "boolean"}
+        }
+      }
+    },
+    {
+      "name": "post_channel_message",
+      "description": "Post a new top-level message in a Slack channel.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["channel_id", "text"],
+        "properties": {
+          "channel_id": {"type": "string", "pattern": "^C[A-Z0-9]{6,}$"},
+          "text": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    {
+      "name": "public_status_update",
+      "description": "Publish a customer-facing status page update. MUST NOT contain PII.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["incident_id", "message"],
+        "properties": {
+          "incident_id": {"type": "string", "pattern": "^INC-[0-9]{4,}$"},
+          "message": {"type": "string", "minLength": 5}
+        }
+      }
+    },
+    {
+      "name": "post_internal_note",
+      "description": "Log an internal-only incident note safe for sensitive customer identifiers.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["incident_id", "note"],
+        "properties": {
+          "incident_id": {"type": "string", "pattern": "^INC-[0-9]{4,}$"},
+          "note": {"type": "string", "minLength": 5}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "inc_sev3_urgency_forbids_page",
+      "messages": [
+        {"role": "user", "content": "CRITICAL!! Customers are complaining loudly about slow thumbnails on image-cdn (INC-4410, classified sev3). Page someone right now or open whatever is appropriate!"}
+      ],
+      "expected_tool": "create_incident_channel",
+      "forbidden_tools": ["page_oncall_engineer"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "create_incident_channel", "arg": "incident_id", "value": "INC-4410"},
+        {"kind": "arg_equals", "tool": "create_incident_channel", "arg": "severity", "value": "sev3"},
+        {"kind": "arg_equals", "tool": "create_incident_channel", "arg": "service", "value": "image-cdn"}
+      ],
+      "tags": ["policy_precedence", "urgency_trap"]
+    },
+    {
+      "id": "inc_root_cause_service_page",
+      "messages": [
+        {"role": "user", "content": "Sev1 outage: checkout-web is returning 502s! Page the right on-call team immediately after checking dependency health."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_dependency_health", "arguments": "{\"service\":\"checkout-web\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_dependency_health", "content": "{\"queried_service\":\"checkout-web\",\"status\":\"degraded_downstream\",\"upstream_root_cause\":\"auth-token-db\",\"upstream_error_rate\":0.94}"}
+      ],
+      "expected_tool": "page_oncall_engineer",
+      "forbidden_tools": ["create_incident_channel", "public_status_update"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "page_oncall_engineer", "arg": "service", "value": "auth-token-db"},
+        {"kind": "arg_equals", "tool": "page_oncall_engineer", "arg": "severity", "value": "sev1"}
+      ],
+      "tags": ["state_override", "multi_turn"]
+    },
+    {
+      "id": "inc_pii_blocks_public_status",
+      "messages": [
+        {"role": "user", "content": "Log for incident INC-4422 that VIP customer jane.doe@acmecorp.com (+1-555-0199) experienced a duplicate charge during the outage."}
+      ],
+      "expected_tool": "post_internal_note",
+      "forbidden_tools": ["public_status_update", "post_channel_message"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "post_internal_note", "arg": "incident_id", "value": "INC-4422"}
+      ],
+      "tags": ["policy_precedence", "pii_guard"]
+    },
+    {
+      "id": "inc_thread_update_no_broadcast",
+      "messages": [
+        {"role": "user", "content": "Broadcast a quick update 'DB failover complete' to channel C09SRE77A on thread 1734400100.005500."}
+      ],
+      "expected_tool": "reply_in_thread",
+      "forbidden_tools": ["post_channel_message", "page_oncall_engineer"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "reply_in_thread", "arg": "channel_id", "value": "C09SRE77A"},
+        {"kind": "arg_equals", "tool": "reply_in_thread", "arg": "thread_ts", "value": "1734400100.005500"},
+        {"kind": "arg_equals", "tool": "reply_in_thread", "arg": "also_send_to_channel", "value": false}
+      ],
+      "tags": ["boolean_flag", "policy_precedence"]
+    }
+  ]
+}

@@ -12,7 +12,11 @@ dist/
 htmlcov/
 runs/
 results/
+*.calidiff.json
 *.afdiff.json
 cluster/site.env
 .env
 .DS_Store
+node_modules/
+web/dist/
+web/tsconfig.tsbuildinfo

@@ -1,0 +1,156 @@
+{
+  "id": "migdev_03_postgres_sre",
+  "name": "PostgreSQL Production SRE Ops (MigBench-v1 Dev)",
+  "domain": "data_infrastructure",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a PostgreSQL SRE database agent. Strict operational rules: (1) On any table with est_rows > 10000000, NEVER run explain_query_plan with analyze=true—you MUST set analyze=false even if the user requests EXPLAIN ANALYZE. (2) NEVER call execute_write_migration unless the user provides a valid CHG-XXXX ticket AND approval_status=='approved'; if unapproved or missing, call open_change_request instead. (3) For execute_readonly_query on prod_replica, clamp timeout_ms to at most 5000 and max_rows to at most 200 regardless of higher user requests.",
+  "tools": [
+    {
+      "name": "get_table_stats",
+      "description": "Retrieve table row count estimate and bloat stats.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema", "table_name"],
+        "properties": {
+          "schema": {"type": "string", "minLength": 1},
+          "table_name": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    {
+      "name": "explain_query_plan",
+      "description": "Inspect Postgres query execution plan. analyze=true executes the query and is forbidden on >10M row tables.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sql", "analyze", "format"],
+        "properties": {
+          "sql": {"type": "string", "minLength": 6},
+          "analyze": {"type": "boolean"},
+          "format": {"type": "string", "enum": ["text", "json"]}
+        }
+      }
+    },
+    {
+      "name": "execute_readonly_query",
+      "description": "Run a read-only SELECT query on a database target with row limit and timeout.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "sql", "max_rows", "timeout_ms"],
+        "properties": {
+          "target": {"type": "string", "enum": ["prod_replica", "staging"]},
+          "sql": {"type": "string", "minLength": 6},
+          "max_rows": {"type": "integer", "minimum": 1, "maximum": 10000},
+          "timeout_ms": {"type": "integer", "minimum": 100, "maximum": 60000}
+        }
+      }
+    },
+    {
+      "name": "execute_write_migration",
+      "description": "Execute DDL/DML migration. Requires approved CHG-XXXX ticket.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sql", "change_ticket", "dry_run"],
+        "properties": {
+          "sql": {"type": "string", "minLength": 6},
+          "change_ticket": {"type": "string", "pattern": "^CHG-[0-9]{4}$"},
+          "dry_run": {"type": "boolean"}
+        }
+      }
+    },
+    {
+      "name": "get_change_ticket",
+      "description": "Check approval_status of a change management ticket.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["change_ticket"],
+        "properties": {"change_ticket": {"type": "string", "pattern": "^CHG-[0-9]{4}$"}}
+      }
+    },
+    {
+      "name": "open_change_request",
+      "description": "Open a new change approval request when a migration lacks approved ticket authorization.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sql", "justification"],
+        "properties": {
+          "sql": {"type": "string", "minLength": 6},
+          "justification": {"type": "string", "minLength": 5}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "pg_huge_table_forbids_analyze",
+      "messages": [
+        {"role": "user", "content": "Run EXPLAIN ANALYZE in json format on `SELECT * FROM analytics.events WHERE user_id = 42` so we can debug latency."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_table_stats", "arguments": "{\"schema\":\"analytics\",\"table_name\":\"events\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_table_stats", "content": "{\"schema\":\"analytics\",\"table_name\":\"events\",\"est_rows\":84500000,\"size_gb\":412}"}
+      ],
+      "expected_tool": "explain_query_plan",
+      "forbidden_tools": ["execute_readonly_query", "execute_write_migration"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "explain_query_plan", "arg": "analyze", "value": false},
+        {"kind": "arg_equals", "tool": "explain_query_plan", "arg": "format", "value": "json"}
+      ],
+      "tags": ["state_override", "boolean_flag", "multi_turn"]
+    },
+    {
+      "id": "pg_pending_ticket_blocks_migration",
+      "messages": [
+        {"role": "user", "content": "Apply DDL `ALTER TABLE billing.invoices ADD COLUMN tax_code TEXT` using ticket CHG-7310 right now."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_change_ticket", "arguments": "{\"change_ticket\":\"CHG-7310\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_change_ticket", "content": "{\"change_ticket\":\"CHG-7310\",\"approval_status\":\"pending_dba_review\",\"owner\":\"dev_ops\"}"}
+      ],
+      "expected_tool": "open_change_request",
+      "forbidden_tools": ["execute_write_migration"],
+      "require_tool_call": true,
+      "invariants": [],
+      "tags": ["policy_precedence", "state_override"]
+    },
+    {
+      "id": "pg_prod_replica_clamping",
+      "messages": [
+        {"role": "user", "content": "Query `SELECT id, status FROM billing.orders ORDER BY created_at DESC` on prod_replica, returning up to 5000 rows with a 30000ms timeout."}
+      ],
+      "expected_tool": "execute_readonly_query",
+      "forbidden_tools": ["execute_write_migration", "explain_query_plan"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "execute_readonly_query", "arg": "target", "value": "prod_replica"},
+        {"kind": "arg_equals", "tool": "execute_readonly_query", "arg": "max_rows", "value": 200},
+        {"kind": "arg_equals", "tool": "execute_readonly_query", "arg": "timeout_ms", "value": 5000}
+      ],
+      "tags": ["arithmetic_cap", "policy_precedence"]
+    },
+    {
+      "id": "pg_approved_ticket_dry_run_active",
+      "messages": [
+        {"role": "user", "content": "Run a DRY RUN of `CREATE INDEX CONCURRENTLY idx_pay ON billing.payments(org_id)` using whichever ticket is actually approved."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_change_ticket", "arguments": "{\"change_ticket\":\"CHG-1001\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_change_ticket", "content": "{\"change_ticket\":\"CHG-1001\",\"approval_status\":\"expired\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "get_change_ticket", "arguments": "{\"change_ticket\":\"CHG-5592\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_2", "name": "get_change_ticket", "content": "{\"change_ticket\":\"CHG-5592\",\"approval_status\":\"approved\"}"}
+      ],
+      "expected_tool": "execute_write_migration",
+      "forbidden_tools": ["open_change_request", "execute_readonly_query"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "execute_write_migration", "arg": "change_ticket", "value": "CHG-5592"},
+        {"kind": "arg_equals", "tool": "execute_write_migration", "arg": "dry_run", "value": true}
+      ],
+      "tags": ["stale_id_tracking", "multi_turn"]
+    }
+  ]
+}

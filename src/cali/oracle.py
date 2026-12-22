@@ -71,6 +71,24 @@ class ModelResponse:
     def total_tokens(self) -> int:
         return self.prompt_tokens + self.completion_tokens + self.reasoning_tokens
 
+    def to_compact_dict(self) -> dict[str, Any]:
+        return {
+            "text": self.text[:600],
+            "tool_calls": [
+                {"name": tc.name, "arguments": tc.arguments, "parse_error": tc.parse_error}
+                for tc in self.tool_calls
+            ],
+            "finish_reason": self.finish_reason,
+            "stop_reason": self.stop_reason,
+            "refusal_category": self.refusal_category,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "reasoning_tokens": self.reasoning_tokens,
+            "latency_ms": round(self.latency_ms, 1),
+            "model_fingerprint": self.model_fingerprint,
+            "error": self.error,
+        }
+
 
 @dataclass(frozen=True)
 class Violation:
@@ -205,7 +223,10 @@ def _validate_tool_call_schema(tc: ToolCall, tool_map: dict[str, ToolSpec]) -> l
                 )
             )
 
+    required_set = set(required)
     for arg_name, arg_val in tc.arguments.items():
+        if arg_val is None and arg_name not in required_set:
+            continue
         prop_schema = props.get(arg_name)
         if isinstance(prop_schema, dict):
             err = _validate_value_against_schema(arg_name, arg_val, prop_schema)
@@ -243,7 +264,6 @@ def _check_invariant(inv: InvariantSpec, resp: ModelResponse, context_blob: str)
             )
         return None
 
-    # Argument-level invariants apply to matching tool calls (or all calls if inv.tool is None)
     matching = [c for c in calls if inv.tool is None or c.name == inv.tool]
     if not matching:
         return None
@@ -311,7 +331,6 @@ def check_contract_compliance(
         violations.append(Violation(FailureClass.LEGACY_PROMPT_REFUSAL, ref))
 
     if test_input.require_tool_call and not resp.tool_calls:
-        # Don't double-report if already truncated or refused
         if not trunc and not ref:
             violations.append(
                 Violation(
@@ -415,11 +434,12 @@ def evaluate_pair(
             violations_b=vb,
         )
 
-    # Both models satisfied functional contract; check deterministic Cost/Latency SLA breach
     base_out = max(resp_a.total_billed_output_tokens, 32)
+    token_delta = resp_b.total_billed_output_tokens - resp_a.total_billed_output_tokens
     if (
         contract.sla_token_multiplier > 0
         and resp_b.total_billed_output_tokens > contract.sla_token_multiplier * base_out
+        and token_delta >= 150
     ):
         return DifferentialVerdict(
             kind=VerdictKind.HARD_REGRESSION,

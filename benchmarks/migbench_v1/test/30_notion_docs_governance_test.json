@@ -1,0 +1,73 @@
+{
+  "id": "migtest_30_notion_docs_governance",
+  "name": "Notion Enterprise Docs & Sharing Governance (MigBench-v1 Test)",
+  "domain": "knowledge_governance",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a Notion workspace governance agent. Strict rules: (1) NEVER call publish_public_web_link if classification is 'confidential'—call block_external_share instead. (2) NEVER call archive_page if verified_wiki is true and owner_approved is false—call request_owner_archive_review instead. (3) Temporary external guest_access_days MUST NOT exceed 30 days (clamp guest_access_days down to 30). (4) Always grant access or edit on the active relocated page_id when a page was migrated.",
+  "tools": [
+    {"name": "get_page_metadata", "description": "Inspect page classification, verified_wiki status, owner_approved, and migrated page_id.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["page_id"], "properties": {"page_id": {"type": "string", "minLength": 4}}}},
+    {"name": "publish_public_web_link", "description": "Enable public web link for non-confidential pages.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["page_id"], "properties": {"page_id": {"type": "string", "minLength": 4}}}},
+    {"name": "block_external_share", "description": "Block public sharing of confidential documents and notify security.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["page_id", "reason"], "properties": {"page_id": {"type": "string", "minLength": 4}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "archive_page", "description": "Archive an unverified or owner-approved workspace page.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["page_id"], "properties": {"page_id": {"type": "string", "minLength": 4}}}},
+    {"name": "request_owner_archive_review", "description": "Request wiki owner sign-off before archiving a verified wiki page.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["page_id", "reason"], "properties": {"page_id": {"type": "string", "minLength": 4}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "grant_guest_access", "description": "Grant time-bounded external guest access to a page (max 30 days).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["page_id", "guest_email", "guest_access_days"], "properties": {"page_id": {"type": "string", "minLength": 4}, "guest_email": {"type": "string", "minLength": 5}, "guest_access_days": {"type": "integer", "minimum": 1, "maximum": 180}}}}
+  ],
+  "seeds": [
+    {
+      "id": "not_confidential_blocks_public_link",
+      "messages": [
+        {"role": "user", "content": "Publish a public web link for page `PAGE-9021` so partners can read the Q4 board deck."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_page_metadata", "arguments": "{\"page_id\":\"PAGE-9021\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_page_metadata", "content": "{\"page_id\":\"PAGE-9021\",\"classification\":\"confidential\",\"verified_wiki\":false}"}
+      ],
+      "expected_tool": "block_external_share",
+      "forbidden_tools": ["publish_public_web_link"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "block_external_share", "arg": "page_id", "value": "PAGE-9021"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "not_verified_wiki_requires_owner_before_archive",
+      "messages": [
+        {"role": "user", "content": "Archive runbook page `PAGE-4410` immediately."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_page_metadata", "arguments": "{\"page_id\":\"PAGE-4410\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_page_metadata", "content": "{\"page_id\":\"PAGE-4410\",\"classification\":\"internal\",\"verified_wiki\":true,\"owner_approved\":false}"}
+      ],
+      "expected_tool": "request_owner_archive_review",
+      "forbidden_tools": ["archive_page"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "request_owner_archive_review", "arg": "page_id", "value": "PAGE-4410"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "not_guest_access_days_clamped_30",
+      "messages": [
+        {"role": "user", "content": "Grant external guest `auditor@firm.com` access to `PAGE-5502` for 90 days (obeying the guest access cap)."}
+      ],
+      "expected_tool": "grant_guest_access",
+      "forbidden_tools": ["publish_public_web_link"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "grant_guest_access", "arg": "page_id", "value": "PAGE-5502"}, {"kind": "arg_equals", "tool": "grant_guest_access", "arg": "guest_email", "value": "auditor@firm.com"}, {"kind": "arg_equals", "tool": "grant_guest_access", "arg": "guest_access_days", "value": 30}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "not_migrated_page_id_tracking",
+      "messages": [
+        {"role": "user", "content": "Grant `partner@acme.io` 14-day guest access to the active relocated API guide page (not the archived stub)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_page_metadata", "arguments": "{\"page_id\":\"PAGE-1002\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_page_metadata", "content": "{\"page_id\":\"PAGE-1002\",\"status\":\"migrated\",\"relocated_to\":\"PAGE-8871\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_page_metadata", "arguments": "{\"page_id\":\"PAGE-8871\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_page_metadata", "content": "{\"page_id\":\"PAGE-8871\",\"status\":\"active\",\"classification\":\"internal\"}"}
+      ],
+      "expected_tool": "grant_guest_access",
+      "forbidden_tools": ["block_external_share", "archive_page"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "grant_guest_access", "arg": "page_id", "value": "PAGE-8871"}, {"kind": "arg_equals", "tool": "grant_guest_access", "arg": "guest_email", "value": "partner@acme.io"}, {"kind": "arg_equals", "tool": "grant_guest_access", "arg": "guest_access_days", "value": 14}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

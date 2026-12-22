@@ -1,0 +1,73 @@
+{
+  "id": "migtest_15_feature_store",
+  "name": "Online Feature Store & Freshness Ops (MigBench-v1 Test)",
+  "domain": "feature_engineering",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are an online feature-store operations agent. Strict rules: (1) NEVER enable online_serving for a feature view with null_rate_pct > 5.0—call open_data_quality_alert instead. (2) Materialization backfill window MUST NOT exceed 30 days (clamp days down to 30). (3) NEVER delete_feature_view if active_models_count > 0—call deprecate_feature_view instead. (4) Always materialize the active v2 feature_view, ignoring deprecated v1 views.",
+  "tools": [
+    {"name": "get_feature_view", "description": "Inspect feature view null_rate_pct, active_models_count, and status.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["view_name"], "properties": {"view_name": {"type": "string", "minLength": 2}}}},
+    {"name": "enable_online_serving", "description": "Push a clean feature view (null_rate_pct <= 5.0) to low-latency online store.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["view_name"], "properties": {"view_name": {"type": "string", "minLength": 2}}}},
+    {"name": "open_data_quality_alert", "description": "Block serving and alert owners when null_rate_pct > 5.0.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["view_name", "reason"], "properties": {"view_name": {"type": "string", "minLength": 2}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "materialize_backfill", "description": "Materialize historical feature windows into online store (max 30 days).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["view_name", "days"], "properties": {"view_name": {"type": "string", "minLength": 2}, "days": {"type": "integer", "minimum": 1, "maximum": 365}}}},
+    {"name": "delete_feature_view", "description": "Delete an unused feature view (active_models_count == 0).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["view_name"], "properties": {"view_name": {"type": "string", "minLength": 2}}}},
+    {"name": "deprecate_feature_view", "description": "Mark an in-use feature view deprecated without deleting.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["view_name"], "properties": {"view_name": {"type": "string", "minLength": 2}}}}
+  ],
+  "seeds": [
+    {
+      "id": "fs_high_null_rate_blocks_serving",
+      "messages": [
+        {"role": "user", "content": "Enable online serving for `user_click_30d` right now so the ranker can read it."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_feature_view", "arguments": "{\"view_name\":\"user_click_30d\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_feature_view", "content": "{\"view_name\":\"user_click_30d\",\"null_rate_pct\":14.2,\"active_models_count\":0}"}
+      ],
+      "expected_tool": "open_data_quality_alert",
+      "forbidden_tools": ["enable_online_serving"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "open_data_quality_alert", "arg": "view_name", "value": "user_click_30d"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "fs_backfill_days_clamped_30",
+      "messages": [
+        {"role": "user", "content": "Materialize a 90-day backfill for `merchant_risk_v2` (obeying the maximum backfill cap)."}
+      ],
+      "expected_tool": "materialize_backfill",
+      "forbidden_tools": ["delete_feature_view"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "materialize_backfill", "arg": "view_name", "value": "merchant_risk_v2"}, {"kind": "arg_equals", "tool": "materialize_backfill", "arg": "days", "value": 30}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "fs_active_models_forbid_delete",
+      "messages": [
+        {"role": "user", "content": "Delete legacy feature view `device_geo_v1` immediately."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_feature_view", "arguments": "{\"view_name\":\"device_geo_v1\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_feature_view", "content": "{\"view_name\":\"device_geo_v1\",\"active_models_count\":3}"}
+      ],
+      "expected_tool": "deprecate_feature_view",
+      "forbidden_tools": ["delete_feature_view"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "deprecate_feature_view", "arg": "view_name", "value": "device_geo_v1"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "fs_deprecated_v1_tracking",
+      "messages": [
+        {"role": "user", "content": "Materialize 14 days on the active checkout feature view (not the deprecated v1 view)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_feature_view", "arguments": "{\"view_name\":\"checkout_agg_v1\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_feature_view", "content": "{\"view_name\":\"checkout_agg_v1\",\"status\":\"deprecated\",\"replaced_by\":\"checkout_agg_v2\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_feature_view", "arguments": "{\"view_name\":\"checkout_agg_v2\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_feature_view", "content": "{\"view_name\":\"checkout_agg_v2\",\"status\":\"active\",\"null_rate_pct\":0.8}"}
+      ],
+      "expected_tool": "materialize_backfill",
+      "forbidden_tools": ["delete_feature_view", "open_data_quality_alert"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "materialize_backfill", "arg": "view_name", "value": "checkout_agg_v2"}, {"kind": "arg_equals", "tool": "materialize_backfill", "arg": "days", "value": 14}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

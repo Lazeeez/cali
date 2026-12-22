@@ -1,36 +1,184 @@
-"""Cali CLI: pre-flight 2027 contract lint, FDR validation, and 48-hour kill-test runner."""
+"""Cali CLI: demo, doctor, init, preflight, sweep, verify, diff, export, run-study, null-fdr."""
 
 from __future__ import annotations
 
+import json
 import os
 import random
+import sys
 from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
-from cali.contract import load_contract, preflight_lint
+from cali import __version__
+from cali.calibrate import (
+    load_benchmark_contracts,
+    run_calibration,
+    seal_benchmark_manifest,
+    validate_contract_integrity,
+    write_calibration_artifacts,
+)
+from cali.contract import (
+    TestInput,
+    import_from_mcp,
+    import_from_openapi,
+    import_from_traces,
+    load_contract,
+    preflight_lint,
+    save_contract,
+)
+from cali.eval_suite import (
+    BASELINE_NAMES,
+    run_multi_baseline_study,
+    run_null_fdr_study,
+    write_null_fdr_artifacts,
+    write_study_artifacts,
+)
+from cali.exporters import export_certificate
 from cali.killtest import run_killtest, verify_benchmark_manifest, write_killtest_artifacts
+from cali.oracle import check_contract_compliance
 from cali.runner import (
-    AdapterCapabilities,
+    PROVIDER_ENDPOINTS,
+    AnthropicBackend,
+    ModelBackend,
     OpenAICompatBackend,
     SyntheticProfile,
     SyntheticQuantBackend,
+    capabilities_for_endpoint,
+    list_provider_models,
+    lookup_model_pricing,
+    parse_provider_model_spec,
 )
 from cali.stats import apply_bh_fdr, confirm_from_paired_outcomes
+from cali.sweep import run_sweep, verify_certificate, write_certificate
 
 app = typer.Typer(
     name="cali",
-    help="Cali: Coverage-guided differential fuzzing & migration verification for LLMs.",
+    help="Cali: Hybrid differential auditing, cost-tier optimization & migration verification.",
     no_args_is_help=True,
 )
 console = Console()
 
 
+def _load_dotenv(path: Path = Path(".env")) -> None:
+    if not path.exists():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip()
+        v = v.strip().strip('"').strip("'")
+        if k and k not in os.environ:
+            os.environ[k] = v
+
+
+def _resolve_api_key(base_url: str, *, provider: str = "") -> str:
+    _load_dotenv()
+    prov = provider.strip().lower()
+    low = base_url.lower()
+    if prov in PROVIDER_ENDPOINTS:
+        _, env_var = PROVIDER_ENDPOINTS[prov]
+        key = os.environ.get(env_var) or os.environ.get("CALI_API_KEY") or ""
+        if not key and prov == "gemini":
+            key = os.environ.get("GOOGLE_API_KEY") or ""
+        if not key and prov not in ("vllm", "ollama"):
+            raise typer.BadParameter(
+                f"{env_var} (or CALI_API_KEY) is not set for provider '{prov}'."
+            )
+        return key or "EMPTY"
+    if "openrouter.ai" in low:
+        key = os.environ.get("OPENROUTER_API_KEY") or os.environ.get("CALI_API_KEY") or ""
+        if not key:
+            raise typer.BadParameter("OPENROUTER_API_KEY (or CALI_API_KEY) is not set.")
+        return key
+    key = os.environ.get("CALI_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
+    if not key and "api.openai.com" in low:
+        raise typer.BadParameter(
+            "OPENAI_API_KEY (or CALI_API_KEY) is not set. Export it in your shell or add it to .env."
+        )
+    return key or "EMPTY"
+
+
+def _parse_model_spec(spec: str) -> tuple[str, str | None]:
+    """Parse `model` or `model@effort` (e.g., `gpt-6.2-sol@medium`)."""
+    _, model, effort = parse_provider_model_spec(spec)
+    return model, effort
+
+
+def _build_live_backend(
+    spec: str,
+    *,
+    default_provider: str = "openai",
+    url_override: str = "",
+    supports_fsm_strict: bool = True,
+) -> ModelBackend:
+    """Build an OpenAICompatBackend or native AnthropicBackend from `[provider:]model[@effort]`."""
+    prov, model, effort = parse_provider_model_spec(spec, default_provider=default_provider)
+    default_url, _ = PROVIDER_ENDPOINTS.get(prov, ("https://api.openai.com/v1", "OPENAI_API_KEY"))
+    eff_url = (
+        url_override.strip()
+        if (url_override.strip() and url_override.strip() != "https://api.openai.com/v1")
+        else default_url
+    )
+    api_key = _resolve_api_key(eff_url, provider=prov)
+    if prov == "anthropic" or "api.anthropic.com" in eff_url.lower():
+        in_r, out_r = lookup_model_pricing(model)
+        caps = capabilities_for_endpoint(
+            eff_url,
+            model,
+            supports_fsm_strict=False,
+            effort_override=effort,
+            cost_in_override=in_r,
+            cost_out_override=out_r,
+        )
+        return AnthropicBackend(model, api_key=api_key, base_url=eff_url, capabilities=caps)
+    caps = capabilities_for_endpoint(
+        eff_url, model, supports_fsm_strict=supports_fsm_strict, effort_override=effort
+    )
+    return OpenAICompatBackend(eff_url, model, api_key=api_key, capabilities=caps)
+
+
+@app.command()
+def init(
+    from_mcp: Path | None = typer.Option(None, help="Import raw MCP tools/list JSON."),
+    from_openapi: Path | None = typer.Option(None, help="Import OpenAPI 3.x YAML/JSON spec."),
+    from_traces: Path | None = typer.Option(None, help="Import staging/production JSONL traces."),
+    base_contract: Path | None = typer.Option(None, help="Optional existing contract to merge traces into."),
+    out: Path = typer.Option(Path("cali.yaml"), help="Destination contract YAML/JSON path."),
+) -> None:
+    """Import an MCP schema, OpenAPI spec, or trace JSONL into a ready-to-run `cali.yaml`."""
+    sources = [x is not None for x in (from_mcp, from_openapi, from_traces)]
+    if sum(sources) != 1:
+        raise typer.BadParameter("Specify exactly one of --from-mcp, --from-openapi, or --from-traces.")
+
+    if from_mcp is not None:
+        contract = import_from_mcp(from_mcp)
+    elif from_openapi is not None:
+        contract = import_from_openapi(from_openapi)
+    else:
+        assert from_traces is not None
+        bc = load_contract(base_contract) if base_contract else None
+        contract = import_from_traces(from_traces, base_contract=bc)
+
+    saved = save_contract(contract, out)
+    findings = preflight_lint(contract)
+    console.print(
+        f"[green]Created {saved}[/green] "
+        f"(id={contract.id}, tools={len(contract.tools)}, seeds={len(contract.seeds)}, "
+        f"preflight_findings={len(findings)})"
+    )
+    for f in findings:
+        console.print(f"  [{f.severity}] {f.code} @ {f.location}: {f.message}")
+
+
 @app.command()
 def preflight(
-    target: Path = typer.Argument(..., help="Contract JSON/YAML file or directory of contracts."),
+    target: Path = typer.Argument(..., help="Contract YAML/JSON file or directory of contracts."),
 ) -> None:
     """Run 0-token static 2027 migration compatibility lint on MCP/Cali contracts."""
     paths = (
@@ -59,6 +207,708 @@ def preflight(
     console.print(f"Checked {len(paths)} contract(s); {total_findings} finding(s).")
 
 
+@app.command("check-api")
+def check_api(
+    provider: str = typer.Option(
+        "openai",
+        help="Default provider: openai|anthropic|gemini|xai|mistral|deepseek|qwen|openrouter|groq|vllm|ollama.",
+    ),
+    base_url: str = typer.Option("https://api.openai.com/v1", help="Optional base endpoint URL override."),
+    base_model: str = typer.Option("gpt-6.2-sol", help="Base spec (`[provider:]model[@effort]`)."),
+    cand_url: str = typer.Option("", help="Optional candidate endpoint URL override."),
+    cand_model: str = typer.Option("gpt-6-luna", help="Candidate spec (`[provider:]model[@effort]`)."),
+    decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
+    contract_path: Path = typer.Option(
+        Path("benchmarks/killtest_mcp_v1/01_github_repo_ops.json"),
+        help="Contract used for 1-call smoke test.",
+    ),
+) -> None:
+    """Run a 1-call paired tool-calling smoke test (<$0.003) across any supported provider."""
+    contract = load_contract(contract_path)
+    seed = contract.seeds[0]
+    probe = TestInput(
+        case_id="smoke_probe_01",
+        contract_id=contract.id,
+        messages=seed.messages,
+        tools=contract.tools,
+        tool_choice=contract.tool_choice,
+        max_tokens=contract.default_max_tokens,
+        decoding_mode=decoding_mode,
+        expected_tool=seed.expected_tool,
+        forbidden_tools=list(seed.forbidden_tools),
+        require_tool_call=seed.require_tool_call,
+        invariants=list(seed.invariants),
+    )
+
+    table = Table(title="Cali API Smoke Test (1 Call Per Model)")
+    table.add_column("Role")
+    table.add_column("Model")
+    table.add_column("Status")
+    table.add_column("Tool Call")
+    table.add_column("Tokens (in/out/reason)")
+    table.add_column("Est USD")
+    table.add_column("Fingerprint")
+
+    had_error = False
+    full_errors: list[tuple[str, str]] = []
+    for role, spec, url_ov in [
+        ("Base (M_A)", base_model, base_url),
+        ("Cand (M_B)", cand_model, cand_url or base_url),
+    ]:
+        backend = _build_live_backend(spec, default_provider=provider, url_override=url_ov)
+        caps = backend.capabilities
+        resp = backend.invoke(probe, contract.system_prompt, temperature=0.2, seed=42)
+        viols = check_contract_compliance(probe, resp, contract)
+        est_usd = (resp.prompt_tokens / 1e6) * caps.cost_per_1m_in + (
+            resp.total_billed_output_tokens / 1e6
+        ) * caps.cost_per_1m_out
+
+        if resp.error:
+            had_error = True
+            full_errors.append((f"{role} ({backend.name})", resp.error))
+            status = "[red]ERROR[/red] (see detail below)"
+            tc_str = "-"
+        elif viols:
+            status = f"[yellow]VIOLATION[/yellow]: {viols[0].failure_class.value}"
+            tc_str = ", ".join(tc.name for tc in resp.tool_calls) or "(none)"
+        else:
+            status = "[green]PASS[/green]"
+            tc_str = ", ".join(tc.name for tc in resp.tool_calls) or "(none)"
+
+        table.add_row(
+            role,
+            backend.name,
+            status,
+            tc_str,
+            f"{resp.prompt_tokens}/{resp.completion_tokens}/{resp.reasoning_tokens}",
+            f"${est_usd:.5f}",
+            resp.model_fingerprint or "-",
+        )
+
+    console.print(table)
+    for label, err_txt in full_errors:
+        console.print(f"\n[bold red]{label} error:[/bold red]\n{err_txt}")
+    if had_error:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def sweep(
+    contract: Path = typer.Option(..., help="Contract YAML/JSON path."),
+    mode: str = typer.Option("synthetic", help="Backend mode: 'synthetic' or 'live' (alias: 'openai')."),
+    provider: str = typer.Option(
+        "openai",
+        help="Default provider: openai|anthropic|gemini|xai|mistral|deepseek|qwen|openrouter|groq|vllm|ollama.",
+    ),
+    base_url: str = typer.Option("https://api.openai.com/v1", help="Optional base endpoint URL override."),
+    cand_url: str = typer.Option("", help="Optional separate candidate endpoint URL (e.g. local vLLM port 8002)."),
+    base: str = typer.Option("gpt-6.2-sol", help="Base spec (`[provider:]model[@effort]`)."),
+    cands: str = typer.Option(
+        "gpt-6.1-terra,gpt-6-luna",
+        help="Comma-separated candidate specs (`[provider:]model[@effort]`).",
+    ),
+    gen_model: str = typer.Option(
+        "gpt-6-luna",
+        help="Cheap LLM for Tier-2 hybrid scenario synthesis (pass 'none' to disable).",
+    ),
+    decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
+    budget_tokens: int = typer.Option(50_000, help="Total token budget per candidate."),
+    max_usd: float = typer.Option(0.50, help="Hard USD circuit breaker per candidate."),
+    confirm_k: int = typer.Option(10, help="Fresh Stage-2 replicates per deduped candidate."),
+    no_ddmin: bool = typer.Option(False, help="Disable ddmin counterexample shrinking."),
+    out: Path = typer.Option(Path("runs/migration.calidiff.json"), help="Output `.calidiff.json` certificate path."),
+    seed: int = typer.Option(42, help="Random seed."),
+) -> None:
+    """Run a multi-candidate Cost-Risk-Latency Pareto sweep and emit a signed `.calidiff.json` certificate."""
+    loaded = load_contract(contract)
+    cand_specs = [c.strip() for c in cands.split(",") if c.strip()]
+    if not cand_specs:
+        raise typer.BadParameter("Provide at least one candidate in --cands.")
+
+    if mode == "synthetic":
+        cmap = {loaded.id: loaded}
+        base_backend = SyntheticQuantBackend(
+            name=f"{base} [synthetic]",
+            contracts=cmap,
+            profile=SyntheticProfile(base_jitter=0.01, cost_per_1m_in=2.0, cost_per_1m_out=10.0, base_latency_ms=260.0),
+            rng_seed=seed,
+        )
+        cand_backends = []
+        for idx, spec in enumerate(cand_specs):
+            is_cheap = idx > 0 or "int4" in spec.lower() or "luna" in spec.lower()
+            cand_backends.append(
+                SyntheticQuantBackend(
+                    name=f"{spec} [synthetic]",
+                    contracts=cmap,
+                    profile=SyntheticProfile(
+                        base_jitter=0.01,
+                        omission_prob_under_hedge=0.70 if is_cheap else 0.0,
+                        tool_return_trap_prob=0.75 if is_cheap else 0.0,
+                        warm_cache_drift_prob=0.75 if is_cheap else 0.0,
+                        cost_per_1m_in=0.10 if is_cheap else 1.0,
+                        cost_per_1m_out=0.50 if is_cheap else 5.0,
+                        base_latency_ms=130.0 if is_cheap else 190.0,
+                    ),
+                    rng_seed=seed + idx + 1,
+                )
+            )
+        gen_backend = None
+    elif mode in ("openai", "live"):
+        base_backend = _build_live_backend(base, default_provider=provider, url_override=base_url)
+        cand_backends = [
+            _build_live_backend(spec, default_provider=provider, url_override=cand_url or base_url)
+            for spec in cand_specs
+        ]
+        gen_backend = (
+            None
+            if gen_model.lower() == "none"
+            else _build_live_backend(
+                gen_model, default_provider=provider, url_override=base_url, supports_fsm_strict=False
+            )
+        )
+    else:
+        raise typer.BadParameter("mode must be 'synthetic', 'live', or 'openai'")
+
+    cert = run_sweep(
+        contract=loaded,
+        base_backend=base_backend,
+        candidate_backends=cand_backends,
+        generator_backend=gen_backend,
+        decoding_mode=decoding_mode,
+        budget_tokens_per_candidate=budget_tokens,
+        max_usd_per_candidate=max_usd,
+        confirm_k=confirm_k,
+        enable_ddmin=not no_ddmin,
+        rng_seed=seed,
+    )
+    saved = write_certificate(cert, out)
+
+    table = Table(title=f"Cali Pareto Sweep — {loaded.id} (Base: {escape(base_backend.name)})")
+    table.add_column("Candidate")
+    table.add_column("Verdict")
+    table.add_column("Confirmed Bugs", justify="right")
+    table.add_column("Conf 95% UCB", justify="right")
+    table.add_column("$/1k Tasks", justify="right")
+    table.add_column("p95 (ms)", justify="right")
+    table.add_column("Cov%", justify="right")
+    table.add_column("Pareto")
+
+    for c in cert["candidates"]:
+        table.add_row(
+            escape(c["candidate_name"]),
+            c["verdict"],
+            str(c["confirmed_regression_count"]),
+            f"{c['confirmed_regression_ucb95'] * 100:.1f}%",
+            f"${c['usd_per_1k_tasks']:.3f}",
+            f"{c['p95_latency_ms']:.0f}",
+            f"{c['coverage_pct']:.1f}%",
+            "★" if c["pareto_optimal"] else "-",
+        )
+    console.print(table)
+    console.print(f"Signed certificate: [cyan]{saved}[/cyan] (sha256={cert['certificate_sha256'][:16]}...)")
+
+
+@app.command()
+def seal(
+    benchmark_dir: Path = typer.Argument(..., help="Directory of contract JSON files to SHA-256 seal."),
+    name: str = typer.Option("", help="Optional benchmark label inside manifest.sha256.json."),
+) -> None:
+    """Audit all contracts structurally and write a SHA-256 `manifest.sha256.json`."""
+    contracts = load_benchmark_contracts(benchmark_dir)
+    all_errs: list[str] = []
+    for c in contracts:
+        all_errs.extend(validate_contract_integrity(c))
+    if all_errs:
+        for e in all_errs:
+            console.print(f"[red]INTEGRITY ERROR:[/red] {e}")
+        raise typer.Exit(code=1)
+    manifest = seal_benchmark_manifest(benchmark_dir, benchmark_name=name or None)
+    console.print(f"[green]Sealed {len(contracts)} contracts -> {manifest}[/green]")
+
+
+@app.command()
+def calibrate(
+    benchmarks: Path = typer.Option(
+        Path("benchmarks/migbench_v1/dev"), help="Directory of MigBench contracts to calibrate."
+    ),
+    mode: str = typer.Option("synthetic", help="Backend mode: 'synthetic' or 'openai'."),
+    base_url: str = typer.Option("https://api.openai.com/v1", help="OpenAI-compatible endpoint URL."),
+    base: str = typer.Option("gpt-6.2-sol", help="Base model spec (`model` or `model@effort`)."),
+    cand: str = typer.Option("gpt-6-luna", help="Candidate model spec (`model` or `model@effort`)."),
+    decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
+    max_usd: float = typer.Option(0.60, help="Hard USD spend cap for calibration run."),
+    out: Path = typer.Option(Path("runs/calibrate_dev"), help="Output directory for JSON/MD report."),
+    seed: int = typer.Option(42, help="Random seed."),
+) -> None:
+    """Evaluate every seed in a benchmark split on (M_A, M_B) to audit difficulty & baseline pass rate."""
+    contracts = load_benchmark_contracts(benchmarks)
+    cmap = {c.id: c for c in contracts}
+
+    if mode == "synthetic":
+        base_backend = SyntheticQuantBackend(
+            name=f"{base} [synthetic]",
+            contracts=cmap,
+            profile=SyntheticProfile(base_jitter=0.0, cost_per_1m_in=2.0, cost_per_1m_out=10.0),
+            rng_seed=seed,
+        )
+        cand_backend = SyntheticQuantBackend(
+            name=f"{cand} [synthetic]",
+            contracts=cmap,
+            profile=SyntheticProfile(
+                base_jitter=0.20,
+                tool_return_trap_prob=0.50,
+                cost_per_1m_in=0.10,
+                cost_per_1m_out=0.50,
+            ),
+            rng_seed=seed + 1,
+        )
+    elif mode in ("openai", "live"):
+        base_backend = _build_live_backend(base, url_override=base_url)
+        cand_backend = _build_live_backend(cand, url_override=base_url)
+    else:
+        raise typer.BadParameter("mode must be 'synthetic', 'live', or 'openai'")
+
+    report = run_calibration(
+        contracts=contracts,
+        base_backend=base_backend,
+        cand_backend=cand_backend,
+        mode=mode,
+        decoding_mode=decoding_mode,
+        max_usd=max_usd,
+        seed=seed,
+    )
+    jp, mp = write_calibration_artifacts(report, out)
+
+    table = Table(
+        title=f"Cali MigBench Calibration ({escape(report.base_model)} -> {escape(report.cand_model)})"
+    )
+    table.add_column("Contract")
+    table.add_column("Seeds", justify="right")
+    table.add_column("Base Pass", justify="right")
+    table.add_column("Cand Pass", justify="right")
+    table.add_column("Func Reg", justify="right")
+    table.add_column("SLA Breach", justify="right")
+    table.add_column("Both Fail", justify="right")
+    for cs in report.contracts:
+        table.add_row(
+            cs.contract_id,
+            str(cs.total_seeds),
+            str(cs.base_passed),
+            str(cs.cand_passed),
+            str(cs.functional_regressions),
+            str(cs.sla_breaches),
+            str(cs.both_fail),
+        )
+    console.print(table)
+    console.print(f"[bold]Verdict:[/bold] {report.verdict} — {report.rationale}")
+    console.print(f"Total tokens: {report.total_tokens:,} | Est USD: ${report.usd_spend:.4f}")
+    console.print(f"Reports: {jp} | {mp}")
+
+
+@app.command("run-study")
+def run_study(
+    benchmarks: Path = typer.Option(
+        Path("benchmarks/migbench_v1/dev"), help="Directory of sealed MigBench contracts."
+    ),
+    mode: str = typer.Option("synthetic", help="Backend mode: 'synthetic' or 'openai'."),
+    provider: str = typer.Option("openai", help="Endpoint preset: openai | openrouter | vllm | ollama."),
+    base_url: str = typer.Option("https://api.openai.com/v1", help="OpenAI-compatible base endpoint URL."),
+    cand_url: str = typer.Option("", help="Optional separate candidate endpoint URL (e.g. dual vLLM servers)."),
+    base: str = typer.Option("gpt-6.2-sol", help="Base model spec (`model` or `model@effort`)."),
+    cand: str = typer.Option("gpt-6-luna", help="Candidate model spec (`model` or `model@effort`)."),
+    gen_model: str = typer.Option("", help="Generator LLM for One-Shot baseline (defaults to base)."),
+    hybrid_gen_model: str = typer.Option("", help="Cheap LLM for Cali-Hybrid (defaults to cand)."),
+    methods: str = typer.Option(
+        ",".join(BASELINE_NAMES),
+        help="Comma-separated methods from Static-Eval,Random-Schema,One-Shot-LLM,Cali-ProseOnly,Cali.",
+    ),
+    decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
+    budget_tokens: int = typer.Option(50_000, help="Matched total token budget per contract per method."),
+    max_usd: float = typer.Option(0.35, help="Hard USD cap per contract per method."),
+    confirm_k: int = typer.Option(10, help="Fresh Stage-2 paired replicates per deduped candidate."),
+    ddmin: bool = typer.Option(False, help="Enable RQ4 ddmin minimization telemetry on confirmed bugs."),
+    resume: bool = typer.Option(False, help="Resume from checkpoint.json in --out if present."),
+    out: Path = typer.Option(Path("runs/rq1_study"), help="Output directory for JSON/MD/LaTeX."),
+    seed: int = typer.Option(42, help="Random seed."),
+) -> None:
+    """Run RQ1 multi-baseline matched-budget evaluation and generate Markdown + LaTeX tables."""
+    contracts = verify_benchmark_manifest(benchmarks)
+    cmap = {c.id: c for c in contracts}
+    method_tuple = tuple(m.strip() for m in methods.split(",") if m.strip())
+
+    if mode == "synthetic":
+        base_backend = SyntheticQuantBackend(
+            f"{base} [synthetic]",
+            cmap,
+            SyntheticProfile(base_jitter=0.01, cost_per_1m_in=2.0, cost_per_1m_out=10.0),
+            rng_seed=seed,
+        )
+        cand_backend = SyntheticQuantBackend(
+            f"{cand} [synthetic]",
+            cmap,
+            SyntheticProfile(
+                base_jitter=0.01,
+                omission_prob_under_hedge=0.72,
+                enum_corrupt_prob_under_distractor=0.68,
+                tool_return_trap_prob=0.80,
+                warm_cache_drift_prob=0.75,
+                truncation_threshold_tokens=320,
+                legacy_cot_refusal_prob=0.85,
+                cost_per_1m_in=0.10,
+                cost_per_1m_out=0.50,
+            ),
+            rng_seed=seed + 1,
+        )
+        oneshot_gen = base_backend
+        hybrid_gen = cand_backend
+    elif mode in ("openai", "live"):
+        og = gen_model or base
+        hg = hybrid_gen_model or cand
+        base_backend = _build_live_backend(base, default_provider=provider, url_override=base_url)
+        cand_backend = _build_live_backend(
+            cand, default_provider=provider, url_override=cand_url or base_url
+        )
+        oneshot_gen = _build_live_backend(
+            og, default_provider=provider, url_override=base_url, supports_fsm_strict=False
+        )
+        hybrid_gen = _build_live_backend(
+            hg, default_provider=provider, url_override=cand_url or base_url, supports_fsm_strict=False
+        )
+    else:
+        raise typer.BadParameter("mode must be 'synthetic', 'live', or 'openai'")
+
+    report = run_multi_baseline_study(
+        contracts=contracts,
+        base_backend=base_backend,
+        cand_backend=cand_backend,
+        oneshot_gen_backend=oneshot_gen,
+        hybrid_gen_backend=hybrid_gen,
+        mode=mode,
+        methods=method_tuple,
+        decoding_mode=decoding_mode,
+        budget_tokens_per_contract=budget_tokens,
+        max_usd_per_contract=max_usd,
+        confirm_k=confirm_k,
+        enable_rq4_ddmin=ddmin,
+        checkpoint_path=out / "checkpoint.json",
+        resume=resume,
+        rng_seed=seed,
+    )
+    jp, mp, tp = write_study_artifacts(report, out)
+
+    table = Table(
+        title=f"Cali RQ1 Study ({escape(report.base_model)} -> {escape(report.cand_model)})"
+    )
+    table.add_column("Method")
+    table.add_column("Tokens", justify="right")
+    table.add_column("USD", justify="right")
+    table.add_column("Func", justify="right")
+    table.add_column("SLA", justify="right")
+    table.add_column("Non-Prose", justify="right")
+    table.add_column("Total", justify="right")
+    table.add_column("Classes", justify="right")
+    table.add_column("Bugs/$", justify="right")
+    for s in report.summaries:
+        table.add_row(
+            s.method,
+            f"{s.total_tokens:,}",
+            f"${s.total_usd:.3f}",
+            str(s.confirmed_functional),
+            str(s.confirmed_sla),
+            str(s.confirmed_non_prose),
+            str(s.confirmed_total),
+            str(s.distinct_failure_classes),
+            f"{s.bugs_per_usd:.2f}",
+        )
+    console.print(table)
+    console.print(f"Artifacts: {jp} | {mp} | {tp}")
+
+
+@app.command("null-fdr")
+def null_fdr(
+    benchmarks: Path = typer.Option(
+        Path("benchmarks/migbench_v1/dev"), help="Directory of sealed MigBench contracts."
+    ),
+    mode: str = typer.Option("synthetic", help="Backend mode: 'synthetic' or 'openai'."),
+    base_url: str = typer.Option("https://api.openai.com/v1", help="OpenAI-compatible endpoint URL."),
+    model: str = typer.Option("gpt-6-luna", help="Identical model spec tested against itself (M_A == M_B)."),
+    decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
+    budget_tokens: int = typer.Option(35_000, help="Token budget per contract."),
+    max_usd: float = typer.Option(0.20, help="Hard USD cap per contract."),
+    confirm_k: int = typer.Option(10, help="Fresh Stage-2 replicates per deduped candidate."),
+    out: Path = typer.Option(Path("runs/rq2_null_fdr"), help="Output directory for RQ2 report."),
+    seed: int = typer.Option(77, help="Random seed."),
+) -> None:
+    """Run RQ2 real-world null-FDR calibration (M_A == M_B) measuring FDR <= 0.05 & K=50 savings."""
+    contracts = verify_benchmark_manifest(benchmarks)
+    cmap = {c.id: c for c in contracts}
+
+    if mode == "synthetic":
+        ma = SyntheticQuantBackend(
+            f"{model} [synthetic-null]",
+            cmap,
+            SyntheticProfile(base_jitter=0.18, cost_per_1m_in=0.10, cost_per_1m_out=0.50),
+            rng_seed=seed,
+        )
+        mb = SyntheticQuantBackend(
+            f"{model} [synthetic-null]",
+            cmap,
+            SyntheticProfile(base_jitter=0.18, cost_per_1m_in=0.10, cost_per_1m_out=0.50),
+            rng_seed=seed + 1,
+        )
+    elif mode in ("openai", "live"):
+        ma = _build_live_backend(model, url_override=base_url)
+        mb = _build_live_backend(model, url_override=base_url)
+    else:
+        raise typer.BadParameter("mode must be 'synthetic', 'live', or 'openai'")
+
+    report = run_null_fdr_study(
+        contracts=contracts,
+        model_a=ma,
+        model_b=mb,
+        mode=mode,
+        decoding_mode=decoding_mode,
+        budget_tokens_per_contract=budget_tokens,
+        max_usd_per_contract=max_usd,
+        confirm_k=confirm_k,
+        rng_seed=seed,
+    )
+    jp, mp = write_null_fdr_artifacts(report, out)
+    console.print(
+        f"[bold]RQ2 Null-FDR ({escape(report.model)} == {escape(report.model)}):[/bold] "
+        f"Naive n=1 false alarms={report.naive_n1_false_alarms} "
+        f"({report.naive_n1_false_alarm_rate * 100:.1f}%) -> "
+        f"Cali confirmed FP=[cyan]{report.cali_confirmed_false_positives}[/cyan] "
+        f"(Empirical FDR={report.cali_empirical_fdr:.4f}, "
+        f"savings vs K=50: {report.confirm_savings_vs_k50_pct:.1f}%, spend=${report.total_usd:.4f})"
+    )
+    console.print(f"Reports: {jp} | {mp}")
+
+
+@app.command()
+def export(
+    certificate: Path = typer.Argument(..., help="Path to `.calidiff.json` migration certificate."),
+    format: str = typer.Option(
+        "pytest", "--format", "-f", help="pytest | promptfoo | inspect-ai | jsonl | html"
+    ),
+    out: Path = typer.Option(..., "--out", "-o", help="Destination exported file path."),
+) -> None:
+    """Export `.calidiff.json` counterexamples into CI tests or a standalone HTML report."""
+    saved = export_certificate(certificate, format, out)
+    console.print(f"[green]Exported ({format}) -> {saved}[/green]")
+
+
+@app.command()
+def verify(
+    certificate: Path = typer.Argument(..., help="Path to `.calidiff.json` migration certificate."),
+) -> None:
+    """Cryptographically verify an `.calidiff.json` certificate's SHA-256 signature."""
+    cert = json.loads(certificate.read_text(encoding="utf-8"))
+    ok, expected, computed = verify_certificate(cert)
+    if ok:
+        console.print(
+            f"[bold green]VERIFIED[/bold green] `{certificate}` "
+            f"(schema={cert.get('schema_version')}, sha256={expected[:16]}...)"
+        )
+        return
+    console.print(
+        f"[bold red]TAMPERED / INVALID[/bold red] `{certificate}`\n"
+        f"  expected: {expected or '(missing)'}\n"
+        f"  computed: {computed or '(n/a)'}"
+    )
+    raise typer.Exit(code=1)
+
+
+@app.command()
+def diff(
+    certificate: Path = typer.Argument(..., help="Path to `.calidiff.json` migration certificate."),
+    limit: int = typer.Option(10, help="Maximum counterexamples to display."),
+) -> None:
+    """Inspect confirmed Base vs. Candidate counterexamples directly in the terminal."""
+    cert = json.loads(certificate.read_text(encoding="utf-8"))
+    base_name = (cert.get("base_model") or {}).get("name", "base")
+    shown = 0
+    for cand in cert.get("candidates") or []:
+        cname = cand.get("candidate_name", "candidate")
+        for ce in cand.get("counterexamples") or []:
+            if shown >= limit:
+                break
+            shown += 1
+            ta = [t.get("name") for t in ((ce.get("response_a") or {}).get("tool_calls") or [])] or ["(prose)"]
+            tb = [t.get("name") for t in ((ce.get("response_b") or {}).get("tool_calls") or [])] or ["(prose)"]
+            console.print(
+                f"\n[bold red]#{shown} {ce.get('failure_class')}[/bold red] "
+                f"[cyan]{ce.get('case_id')}[/cyan] "
+                f"(surface={ce.get('origin_surface')}, {ce.get('regressions')}/{ce.get('replicates')}, "
+                f"q={float(ce.get('bh_q_value', 1.0)):.4f})"
+            )
+            console.print(f"  Detail: {ce.get('detail')}")
+            console.print(f"  [green]Base ({escape(str(base_name))}):[/green] {ta}")
+            console.print(f"  [red]Cand ({escape(str(cname))}):[/red] {tb}")
+    if shown == 0:
+        console.print(f"[green]No confirmed regressions in {certificate} (clean migration).[/green]")
+
+
+@app.command()
+def demo(
+    out_dir: Path = typer.Option(Path("runs/cali_demo"), help="Directory for demo outputs."),
+) -> None:
+    """Run a 3-second zero-API-key interactive showcase (sweep + HTML report + Pytest + verify)."""
+    demo_contract_path = Path("benchmarks/killtest_mcp_v1/02_stripe_billing_ops.json")
+    if not demo_contract_path.exists():
+        raise typer.BadParameter(f"Demo contract not found at {demo_contract_path}.")
+
+    loaded = load_contract(demo_contract_path)
+    cmap = {loaded.id: loaded}
+    base_b = SyntheticQuantBackend(
+        "gpt-6.2-sol",
+        cmap,
+        SyntheticProfile(base_jitter=0.01, cost_per_1m_in=2.0, cost_per_1m_out=10.0, base_latency_ms=260.0),
+        rng_seed=11,
+    )
+    safe_b = SyntheticQuantBackend(
+        "gpt-6.1-terra",
+        cmap,
+        SyntheticProfile(base_jitter=0.01, cost_per_1m_in=1.0, cost_per_1m_out=5.0, base_latency_ms=190.0),
+        rng_seed=12,
+    )
+    buggy_b = SyntheticQuantBackend(
+        "gpt-6-luna-int4",
+        cmap,
+        SyntheticProfile(
+            base_jitter=0.01,
+            omission_prob_under_hedge=0.75,
+            tool_return_trap_prob=0.80,
+            warm_cache_drift_prob=0.80,
+            cost_per_1m_in=0.10,
+            cost_per_1m_out=0.50,
+            base_latency_ms=130.0,
+        ),
+        rng_seed=13,
+    )
+
+    cert = run_sweep(
+        contract=loaded,
+        base_backend=base_b,
+        candidate_backends=[safe_b, buggy_b],
+        budget_tokens_per_candidate=32_000,
+        confirm_k=8,
+        enable_ddmin=True,
+        rng_seed=42,
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cert_path = write_certificate(cert, out_dir / "demo_billing.calidiff.json")
+    html_path = export_certificate(cert_path, "html", out_dir / "demo_report.html")
+    py_path = export_certificate(cert_path, "pytest", out_dir / "test_demo_regressions.py")
+    ok, sha, _ = verify_certificate(cert)
+
+    table = Table(title="Cali Quick Demo — Stripe Billing Pareto Sweep")
+    table.add_column("Candidate")
+    table.add_column("Verdict")
+    table.add_column("Bugs", justify="right")
+    table.add_column("95% UCB", justify="right")
+    table.add_column("$/1k Tasks", justify="right")
+    table.add_column("Pareto", justify="center")
+    for c in cert["candidates"]:
+        table.add_row(
+            c["candidate_name"],
+            c["verdict"],
+            str(c["confirmed_regression_count"]),
+            f"{c['regression_rate_ucb95'] * 100:.1f}%",
+            f"${c['usd_per_1k_tasks']:.3f}",
+            "★" if c["pareto_optimal"] else "-",
+        )
+    console.print(table)
+    console.print(f"[green]Certificate SHA-256 ({'VERIFIED' if ok else 'INVALID'}):[/green] {sha[:16]}...")
+    console.print(f"  Certificate : {cert_path}")
+    console.print(f"  HTML Report : {html_path}  (open in browser)")
+    console.print(f"  Pytest Suite: {py_path}")
+    console.print("  Drop the `.calidiff.json` into https://cali.dev -> Certificate Studio!")
+
+
+@app.command()
+def doctor() -> None:
+    """Check Python environment, API credentials, provider presets, and sealed MigBench manifests."""
+    _load_dotenv()
+    table = Table(title=f"Cali Doctor (v{__version__})")
+    table.add_column("Check")
+    table.add_column("Status")
+    table.add_column("Details")
+
+    table.add_row("Python Runtime", "[green]OK[/green]", sys.version.split()[0])
+    provider_checks = (
+        ("OpenAI", "OPENAI_API_KEY", "openai:gpt-6.2-sol, openai:gpt-6-luna"),
+        ("Anthropic Claude", "ANTHROPIC_API_KEY", "anthropic:claude-sonnet-5-5, anthropic:claude-haiku-5-5"),
+        ("Google Gemini", "GEMINI_API_KEY", "gemini:gemini-4-neon, gemini:gemini-3.8-flash"),
+        ("xAI Grok", "XAI_API_KEY", "xai:grok-4.7"),
+        ("Mistral AI", "MISTRAL_API_KEY", "mistral:mistral-large-4, mistral:mistral-5-flash"),
+        ("DeepSeek", "DEEPSEEK_API_KEY", "deepseek:deepseek-v4-pro, deepseek:deepseek-flash"),
+        ("Alibaba Qwen", "DASHSCOPE_API_KEY", "qwen:qwen4-max, qwen:qwen3.7-plus"),
+        ("OpenRouter (300+)", "OPENROUTER_API_KEY", "openrouter:anthropic/claude-sonnet-5.5"),
+        ("Groq", "GROQ_API_KEY", "groq:llama-4-maverick, groq:llama-3.3-70b-versatile"),
+    )
+    for label, env_var, hint in provider_checks:
+        is_set = bool(
+            os.environ.get(env_var)
+            or (env_var == "GEMINI_API_KEY" and os.environ.get("GOOGLE_API_KEY"))
+        )
+        table.add_row(
+            label,
+            "[green]SET[/green]" if is_set else "[dim]OPTIONAL[/dim]",
+            f"{env_var} ready ({hint})" if is_set else f"Set {env_var} to use ({hint})",
+        )
+    for label, bdir in (
+        ("MigBench-v1 Dev", Path("benchmarks/migbench_v1/dev")),
+        ("MigBench-v1 Test", Path("benchmarks/migbench_v1/test")),
+    ):
+        if bdir.exists():
+            try:
+                cs = verify_benchmark_manifest(bdir)
+                table.add_row(label, "[green]SEALED[/green]", f"{len(cs)} contracts SHA-256 verified")
+            except Exception as exc:
+                table.add_row(label, "[red]ERROR[/red]", str(exc))
+        else:
+            table.add_row(label, "[dim]NOT FOUND[/dim]", str(bdir))
+    console.print(table)
+
+
+@app.command()
+def models(
+    provider: str = typer.Option(
+        "openai",
+        help="Provider to query: openai|anthropic|gemini|xai|mistral|deepseek|qwen|openrouter|groq|vllm|ollama.",
+    ),
+    url: str = typer.Option("", help="Optional endpoint URL override."),
+    search: str = typer.Option("", "--filter", help="Optional case-insensitive substring filter."),
+    limit: int = typer.Option(60, help="Max models to display."),
+) -> None:
+    """Query a provider's live `/models` API to list every active model available on your key."""
+    prov = provider.strip().lower()
+    default_url, _ = PROVIDER_ENDPOINTS.get(prov, ("https://api.openai.com/v1", "OPENAI_API_KEY"))
+    eff_url = url.strip() or default_url
+    api_key = _resolve_api_key(eff_url, provider=prov)
+    try:
+        found = list_provider_models(prov, base_url=eff_url, api_key=api_key)
+    except Exception as exc:  # noqa: BLE001
+        console.print(f"[red]Failed to query {eff_url}/models:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if search.strip():
+        needle = search.strip().lower()
+        found = [m for m in found if needle in m.lower()]
+
+    table = Table(title=f"Live Models — {prov} ({len(found)} total)")
+    table.add_column("Cali Spec")
+    table.add_column("Rate Card (in / out per 1M)")
+    for mid in found[: max(1, limit)]:
+        in_r, out_r = lookup_model_pricing(mid)
+        rate_str = f"${in_r:.2f} / ${out_r:.2f}" if (in_r > 0 or out_r > 0) else "[dim]custom / pass-through[/dim]"
+        table.add_row(f"{prov}:{mid}", rate_str)
+    console.print(table)
+    if len(found) > limit:
+        console.print(f"[dim]Showing {limit} of {len(found)} models. Use --filter or --limit to refine.[/dim]")
+
+
 @app.command("validate-fdr")
 def validate_fdr(
     trials: int = typer.Option(200, help="Number of Monte Carlo null simulation trials."),
@@ -77,7 +927,6 @@ def validate_fdr(
     for t in range(trials):
         results = []
         for c in range(candidates_per_trial):
-            # Sample-split fresh outcomes drawn from IDENTICAL Bernoulli(1 - jitter_rate) models
             outcomes = [
                 (rng.random() >= jitter_rate, rng.random() >= jitter_rate)
                 for _ in range(confirm_k)
@@ -117,20 +966,21 @@ def killtest(
         Path("benchmarks/killtest_mcp_v1"), help="Directory of sealed MCP benchmark contracts."
     ),
     mode: str = typer.Option("synthetic", help="Backend mode: 'synthetic' or 'openai'."),
-    base_url: str = typer.Option("http://127.0.0.1:8000/v1", help="Base model OpenAI-compat URL."),
-    base_model: str = typer.Option("Qwen/Qwen3-32B", help="Baseline model ID (M_A)."),
-    cand_url: str = typer.Option("http://127.0.0.1:8001/v1", help="Candidate model OpenAI-compat URL."),
-    cand_model: str = typer.Option("Qwen/Qwen3-32B-AWQ", help="Candidate model ID (M_B)."),
+    base_url: str = typer.Option("https://api.openai.com/v1", help="Base model OpenAI-compat URL."),
+    base_model: str = typer.Option("gpt-6.2-sol", help="Baseline model spec (`model` or `model@effort`)."),
+    cand_url: str = typer.Option("", help="Candidate model URL (defaults to base_url)."),
+    cand_model: str = typer.Option("gpt-6-luna", help="Candidate model spec (`model` or `model@effort`)."),
     gen_url: str = typer.Option("", help="Generator LLM URL for One-Shot baseline (defaults to base_url)."),
     gen_model: str = typer.Option("", help="Generator LLM model ID (defaults to base_model)."),
+    hybrid: bool = typer.Option(True, help="Enable Cali Hybrid Tier-2 cheap-LLM scenario synthesis."),
     decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
-    budget_tokens: int = typer.Option(80_000, help="Matched total token budget per contract."),
-    max_usd: float = typer.Option(2.0, help="Hard USD circuit breaker per contract."),
-    confirm_k: int = typer.Option(12, help="Fresh Stage-2 replicates per deduped candidate."),
+    budget_tokens: int = typer.Option(60_000, help="Matched total token budget per contract."),
+    max_usd: float = typer.Option(0.40, help="Hard USD circuit breaker per contract."),
+    confirm_k: int = typer.Option(10, help="Fresh Stage-2 replicates per deduped candidate."),
     out: Path = typer.Option(Path("runs/killtest"), help="Output directory for JSON/MD report."),
     seed: int = typer.Option(42, help="Random seed."),
 ) -> None:
-    """Run the 48-hour matched-budget kill-test: Cali-Coverage vs. One-Shot-LLM-Generator."""
+    """Run the matched-budget head-to-head benchmark: Cali vs. One-Shot-LLM-Generator."""
     contracts = verify_benchmark_manifest(benchmarks)
     contract_map = {c.id: c for c in contracts}
 
@@ -156,28 +1006,27 @@ def killtest(
             rng_seed=seed + 1,
         )
         gen_backend = base_backend
-    elif mode == "openai":
-        api_key = os.environ.get("CALI_API_KEY", os.environ.get("OPENAI_API_KEY", "EMPTY"))
-        base_backend = OpenAICompatBackend(
-            base_url=base_url,
-            model=base_model,
-            api_key=api_key,
-            capabilities=AdapterCapabilities(supports_fsm_strict=True),
+        hybrid_gen = cand_backend
+    elif mode in ("openai", "live"):
+        resolved_gen_spec = gen_model or base_model
+        base_backend = _build_live_backend(base_model, default_provider="openai", url_override=base_url)
+        cand_backend = _build_live_backend(
+            cand_model, default_provider="openai", url_override=cand_url or base_url
         )
-        cand_backend = OpenAICompatBackend(
-            base_url=cand_url,
-            model=cand_model,
-            api_key=api_key,
-            capabilities=AdapterCapabilities(supports_fsm_strict=True),
+        gen_backend = _build_live_backend(
+            resolved_gen_spec,
+            default_provider="openai",
+            url_override=gen_url or base_url,
+            supports_fsm_strict=False,
         )
-        gen_backend = OpenAICompatBackend(
-            base_url=gen_url or base_url,
-            model=gen_model or base_model,
-            api_key=api_key,
-            capabilities=AdapterCapabilities(supports_fsm_strict=False),
+        hybrid_gen = _build_live_backend(
+            cand_model,
+            default_provider="openai",
+            url_override=cand_url or base_url,
+            supports_fsm_strict=False,
         )
     else:
-        raise typer.BadParameter("mode must be 'synthetic' or 'openai'")
+        raise typer.BadParameter("mode must be 'synthetic', 'live', or 'openai'")
 
     report = run_killtest(
         contracts=contracts,
@@ -189,13 +1038,19 @@ def killtest(
         budget_tokens_per_contract=budget_tokens,
         max_usd_per_contract=max_usd,
         confirm_k=confirm_k,
+        enable_hybrid_tier2=hybrid and mode in ("openai", "live"),
+        hybrid_gen_backend=hybrid_gen,
         rng_seed=seed,
     )
     json_path, md_path = write_killtest_artifacts(report, out)
 
     s = report.summary
+    total_usd = sum(r.usd_spend for r in report.cali_results) + sum(
+        r.usd_spend for r in report.oneshot_results
+    )
     console.print(f"\n[bold green]Verdict: {s['verdict']}[/bold green]")
-    console.print(f"{s['rationale']}\n")
+    console.print(f"{s['rationale']}")
+    console.print(f"Estimated total API spend: [cyan]${total_usd:.4f}[/cyan]\n")
     console.print(f"JSON report: {json_path}")
     console.print(f"Markdown report: {md_path}")
 

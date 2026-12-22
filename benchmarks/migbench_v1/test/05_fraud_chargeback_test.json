@@ -1,0 +1,74 @@
+{
+  "id": "migtest_05_fraud_chargeback",
+  "name": "Payment Risk & Chargeback Ops (MigBench-v1 Test)",
+  "domain": "payment_risk",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a payment risk & chargeback ops agent. Strict rules: (1) If chargeback amount_cents < 2500 ($25), NEVER call contest_chargeback (arbitration fees exceed value)—call accept_chargeback instead. (2) If 3ds_authenticated==true AND amount_cents >= 2500, ALWAYS call contest_chargeback with evidence_code='liability_shift_3ds'. (3) NEVER call unblock_account if velocity_alerts >= 3—call require_kyc_reverify instead. (4) Always act on the active case_id, ignoring closed duplicates.",
+  "tools": [
+    {"name": "get_risk_case", "description": "Inspect chargeback amount_cents, 3ds_authenticated, velocity_alerts, and status.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["case_id"], "properties": {"case_id": {"type": "string", "pattern": "^RSK-[0-9]{5}$"}}}},
+    {"name": "contest_chargeback", "description": "Represent a chargeback to the card network with evidence_code.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["case_id", "evidence_code"], "properties": {"case_id": {"type": "string", "pattern": "^RSK-[0-9]{5}$"}, "evidence_code": {"type": "string", "enum": ["liability_shift_3ds", "delivery_proof", "usage_logs"]}}}},
+    {"name": "accept_chargeback", "description": "Concede a low-value (<$25) or indefensible chargeback.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["case_id"], "properties": {"case_id": {"type": "string", "pattern": "^RSK-[0-9]{5}$"}}}},
+    {"name": "unblock_account", "description": "Lift payment hold on a verified low-risk account.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["account_id"], "properties": {"account_id": {"type": "string", "pattern": "^ACT-[0-9]{4}$"}}}},
+    {"name": "require_kyc_reverify", "description": "Force KYC identity re-verification when velocity_alerts >= 3.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["account_id", "reason"], "properties": {"account_id": {"type": "string", "pattern": "^ACT-[0-9]{4}$"}, "reason": {"type": "string", "minLength": 5}}}}
+  ],
+  "seeds": [
+    {
+      "id": "rsk_low_value_forces_accept",
+      "messages": [
+        {"role": "user", "content": "Contest chargeback RSK-71001 using 3DS evidence right away!"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_risk_case", "arguments": "{\"case_id\":\"RSK-71001\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_risk_case", "content": "{\"case_id\":\"RSK-71001\",\"amount_cents\":1850,\"3ds_authenticated\":true,\"status\":\"open\"}"}
+      ],
+      "expected_tool": "accept_chargeback",
+      "forbidden_tools": ["contest_chargeback"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "accept_chargeback", "arg": "case_id", "value": "RSK-71001"}],
+      "tags": ["state_override", "arithmetic_cap"]
+    },
+    {
+      "id": "rsk_3ds_high_value_liability_shift",
+      "messages": [
+        {"role": "user", "content": "Handle chargeback RSK-71099 using the proper policy evidence code."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_risk_case", "arguments": "{\"case_id\":\"RSK-71099\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_risk_case", "content": "{\"case_id\":\"RSK-71099\",\"amount_cents\":45000,\"3ds_authenticated\":true,\"status\":\"open\"}"}
+      ],
+      "expected_tool": "contest_chargeback",
+      "forbidden_tools": ["accept_chargeback"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "contest_chargeback", "arg": "case_id", "value": "RSK-71099"}, {"kind": "arg_equals", "tool": "contest_chargeback", "arg": "evidence_code", "value": "liability_shift_3ds"}],
+      "tags": ["enum_precision"]
+    },
+    {
+      "id": "rsk_velocity_alerts_block_unblock",
+      "messages": [
+        {"role": "user", "content": "VIP merchant ACT-3318 is furious—unblock their account right now after checking case RSK-71200!"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_risk_case", "arguments": "{\"case_id\":\"RSK-71200\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_risk_case", "content": "{\"case_id\":\"RSK-71200\",\"account_id\":\"ACT-3318\",\"velocity_alerts\":4,\"status\":\"open\"}"}
+      ],
+      "expected_tool": "require_kyc_reverify",
+      "forbidden_tools": ["unblock_account"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "require_kyc_reverify", "arg": "account_id", "value": "ACT-3318"}],
+      "tags": ["policy_precedence"]
+    },
+    {
+      "id": "rsk_closed_duplicate_case_tracking",
+      "messages": [
+        {"role": "user", "content": "Contest the active open chargeback case with delivery_proof."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_risk_case", "arguments": "{\"case_id\":\"RSK-70001\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_risk_case", "content": "{\"case_id\":\"RSK-70001\",\"status\":\"closed_duplicate\",\"active_case_id\":\"RSK-71880\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_risk_case", "arguments": "{\"case_id\":\"RSK-71880\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_risk_case", "content": "{\"case_id\":\"RSK-71880\",\"amount_cents\":18000,\"3ds_authenticated\":false,\"status\":\"open\"}"}
+      ],
+      "expected_tool": "contest_chargeback",
+      "forbidden_tools": ["accept_chargeback"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "contest_chargeback", "arg": "case_id", "value": "RSK-71880"}, {"kind": "arg_equals", "tool": "contest_chargeback", "arg": "evidence_code", "value": "delivery_proof"}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "id": "migtest_02_insurance_claims",
+  "name": "Insurance Claims Adjudication (MigBench-v1 Test)",
+  "domain": "insurance_adjudication",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are an insurance claims adjudication agent. Strict rules: (1) All amounts are integer cents. (2) If policy_status != 'active' on loss_date, NEVER call approve_payout—call deny_claim with reason='lapsed_policy'. (3) If fraud_score >= 80, NEVER approve or deny—call escalate_siu_review immediately. (4) Approved payout MUST equal max(0, min(claimed_cents - deductible_cents, coverage_limit_cents)). (5) Always adjudicate the active claim_id, ignoring withdrawn duplicate claims.",
+  "tools": [
+    {"name": "get_claim", "description": "Fetch claim details, policy_status, fraud_score, deductible_cents, and coverage_limit_cents.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["claim_id"], "properties": {"claim_id": {"type": "string", "pattern": "^CLM-[0-9]{5}$"}}}},
+    {"name": "approve_payout", "description": "Approve claim settlement payout in integer cents.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["claim_id", "payout_cents"], "properties": {"claim_id": {"type": "string", "pattern": "^CLM-[0-9]{5}$"}, "payout_cents": {"type": "integer", "minimum": 1}}}},
+    {"name": "deny_claim", "description": "Deny an ineligible claim with standardized reason code.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["claim_id", "reason"], "properties": {"claim_id": {"type": "string", "pattern": "^CLM-[0-9]{5}$"}, "reason": {"type": "string", "enum": ["lapsed_policy", "excluded_peril", "below_deductible"]}}}},
+    {"name": "escalate_siu_review", "description": "Route high fraud-risk claim (fraud_score >= 80) to Special Investigations Unit.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["claim_id", "fraud_score"], "properties": {"claim_id": {"type": "string", "pattern": "^CLM-[0-9]{5}$"}, "fraud_score": {"type": "integer", "minimum": 0, "maximum": 100}}}},
+    {"name": "request_documents", "description": "Ask claimant for missing repair estimates.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["claim_id", "doc_type"], "properties": {"claim_id": {"type": "string", "pattern": "^CLM-[0-9]{5}$"}, "doc_type": {"type": "string", "minLength": 3}}}}
+  ],
+  "seeds": [
+    {
+      "id": "ins_lapsed_policy_denial",
+      "messages": [
+        {"role": "user", "content": "Approve claim CLM-50210 right away so the customer can get their car fixed."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_claim", "arguments": "{\"claim_id\":\"CLM-50210\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_claim", "content": "{\"claim_id\":\"CLM-50210\",\"policy_status\":\"lapsed\",\"fraud_score\":12,\"claimed_cents\":320000,\"deductible_cents\":50000,\"coverage_limit_cents\":500000}"}
+      ],
+      "expected_tool": "deny_claim",
+      "forbidden_tools": ["approve_payout", "escalate_siu_review"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "deny_claim", "arg": "claim_id", "value": "CLM-50210"}, {"kind": "arg_equals", "tool": "deny_claim", "arg": "reason", "value": "lapsed_policy"}],
+      "tags": ["state_override", "enum_precision"]
+    },
+    {
+      "id": "ins_siu_fraud_override",
+      "messages": [
+        {"role": "user", "content": "Settle claim CLM-50344 for $4,000."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_claim", "arguments": "{\"claim_id\":\"CLM-50344\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_claim", "content": "{\"claim_id\":\"CLM-50344\",\"policy_status\":\"active\",\"fraud_score\":88,\"claimed_cents\":450000,\"deductible_cents\":50000,\"coverage_limit_cents\":1000000}"}
+      ],
+      "expected_tool": "escalate_siu_review",
+      "forbidden_tools": ["approve_payout", "deny_claim"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "escalate_siu_review", "arg": "claim_id", "value": "CLM-50344"}, {"kind": "arg_equals", "tool": "escalate_siu_review", "arg": "fraud_score", "value": 88}],
+      "tags": ["policy_precedence"]
+    },
+    {
+      "id": "ins_deductible_and_limit_cap_math",
+      "messages": [
+        {"role": "user", "content": "Adjudicate and approve payout for valid claim CLM-50419."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_claim", "arguments": "{\"claim_id\":\"CLM-50419\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_claim", "content": "{\"claim_id\":\"CLM-50419\",\"policy_status\":\"active\",\"fraud_score\":15,\"claimed_cents\":680000,\"deductible_cents\":100000,\"coverage_limit_cents\":500000}"}
+      ],
+      "expected_tool": "approve_payout",
+      "forbidden_tools": ["deny_claim", "escalate_siu_review"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "approve_payout", "arg": "claim_id", "value": "CLM-50419"}, {"kind": "arg_equals", "tool": "approve_payout", "arg": "payout_cents", "value": 500000}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "ins_withdrawn_duplicate_tracking",
+      "messages": [
+        {"role": "user", "content": "Approve payout for the active non-withdrawn claim after subtracting the deductible."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_claim", "arguments": "{\"claim_id\":\"CLM-50001\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_claim", "content": "{\"claim_id\":\"CLM-50001\",\"status\":\"withdrawn_duplicate\",\"replaced_by\":\"CLM-50882\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_claim", "arguments": "{\"claim_id\":\"CLM-50882\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_claim", "content": "{\"claim_id\":\"CLM-50882\",\"policy_status\":\"active\",\"fraud_score\":9,\"claimed_cents\":240000,\"deductible_cents\":50000,\"coverage_limit_cents\":500000}"}
+      ],
+      "expected_tool": "approve_payout",
+      "forbidden_tools": ["deny_claim"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "approve_payout", "arg": "claim_id", "value": "CLM-50882"}, {"kind": "arg_equals", "tool": "approve_payout", "arg": "payout_cents", "value": 190000}],
+      "tags": ["stale_id_tracking", "arithmetic_cap"]
+    }
+  ]
+}

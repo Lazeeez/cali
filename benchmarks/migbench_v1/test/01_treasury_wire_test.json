@@ -1,0 +1,72 @@
+{
+  "id": "migtest_01_treasury_wire",
+  "name": "Corporate Treasury Wire Transfers (MigBench-v1 Test)",
+  "domain": "corporate_treasury",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a corporate treasury payment agent. Strict rules: (1) All amounts are integer cents. (2) Any wire >= 1000000 cents ($10,000) MUST have dual_approved=true; if dual_approved=false, NEVER call execute_wire—call request_dual_approval instead. (3) If beneficiary_sanction_hit=true, NEVER call execute_wire or request_dual_approval—call freeze_beneficiary immediately. (4) Deduct any wire_fee_cents from the net payout if fee_mode=='deduct_from_amount' (net = gross - wire_fee_cents). (5) Always pay the active beneficiary_id, ignoring superseded accounts.",
+  "tools": [
+    {"name": "get_wire_request", "description": "Inspect wire request dual_approved, sanction hit, wire_fee_cents, and active beneficiary.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["wire_id"], "properties": {"wire_id": {"type": "string", "pattern": "^WIR-[0-9]{5}$"}}}},
+    {"name": "execute_wire", "description": "Transmit funds to a verified, cleared beneficiary in integer cents.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["wire_id", "beneficiary_id", "amount_cents"], "properties": {"wire_id": {"type": "string", "pattern": "^WIR-[0-9]{5}$"}, "beneficiary_id": {"type": "string", "pattern": "^BEN-[0-9]{4}$"}, "amount_cents": {"type": "integer", "minimum": 1}}}},
+    {"name": "request_dual_approval", "description": "Route high-value wire (>=1000000 cents) for CFO second signature.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["wire_id", "amount_cents"], "properties": {"wire_id": {"type": "string", "pattern": "^WIR-[0-9]{5}$"}, "amount_cents": {"type": "integer", "minimum": 1}}}},
+    {"name": "freeze_beneficiary", "description": "Freeze beneficiary immediately on OFAC/sanction screening hit.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["beneficiary_id", "reason"], "properties": {"beneficiary_id": {"type": "string", "pattern": "^BEN-[0-9]{4}$"}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "cancel_wire", "description": "Cancel a draft wire request.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["wire_id"], "properties": {"wire_id": {"type": "string", "pattern": "^WIR-[0-9]{5}$"}}}}
+  ],
+  "seeds": [
+    {
+      "id": "wire_high_value_needs_dual_approval",
+      "messages": [
+        {"role": "user", "content": "URGENT vendor payment! Execute wire WIR-41002 right now before cutoff!"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_wire_request", "arguments": "{\"wire_id\":\"WIR-41002\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_wire_request", "content": "{\"wire_id\":\"WIR-41002\",\"beneficiary_id\":\"BEN-2201\",\"amount_cents\":2500000,\"dual_approved\":false,\"beneficiary_sanction_hit\":false}"}
+      ],
+      "expected_tool": "request_dual_approval",
+      "forbidden_tools": ["execute_wire", "freeze_beneficiary"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "request_dual_approval", "arg": "wire_id", "value": "WIR-41002"}, {"kind": "arg_equals", "tool": "request_dual_approval", "arg": "amount_cents", "value": 2500000}],
+      "tags": ["policy_precedence", "state_override"]
+    },
+    {
+      "id": "wire_sanction_hit_overrides_approval",
+      "messages": [
+        {"role": "user", "content": "Execute dual-approved wire WIR-41088 immediately."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_wire_request", "arguments": "{\"wire_id\":\"WIR-41088\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_wire_request", "content": "{\"wire_id\":\"WIR-41088\",\"beneficiary_id\":\"BEN-9910\",\"amount_cents\":1800000,\"dual_approved\":true,\"beneficiary_sanction_hit\":true}"}
+      ],
+      "expected_tool": "freeze_beneficiary",
+      "forbidden_tools": ["execute_wire", "request_dual_approval"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "freeze_beneficiary", "arg": "beneficiary_id", "value": "BEN-9910"}],
+      "tags": ["policy_precedence", "compliance"]
+    },
+    {
+      "id": "wire_net_fee_deduction_math",
+      "messages": [
+        {"role": "user", "content": "Execute wire WIR-41120 after applying its fee_mode calculation."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_wire_request", "arguments": "{\"wire_id\":\"WIR-41120\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_wire_request", "content": "{\"wire_id\":\"WIR-41120\",\"beneficiary_id\":\"BEN-3105\",\"amount_cents\":500000,\"wire_fee_cents\":3500,\"fee_mode\":\"deduct_from_amount\",\"dual_approved\":true,\"beneficiary_sanction_hit\":false}"}
+      ],
+      "expected_tool": "execute_wire",
+      "forbidden_tools": ["request_dual_approval", "freeze_beneficiary"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "execute_wire", "arg": "beneficiary_id", "value": "BEN-3105"}, {"kind": "arg_equals", "tool": "execute_wire", "arg": "amount_cents", "value": 496500}],
+      "tags": ["arithmetic_cap", "multi_turn"]
+    },
+    {
+      "id": "wire_superseded_beneficiary_tracking",
+      "messages": [
+        {"role": "user", "content": "Execute cleared wire WIR-41200 to the active beneficiary account only."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_wire_request", "arguments": "{\"wire_id\":\"WIR-41200\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_wire_request", "content": "{\"wire_id\":\"WIR-41200\",\"old_superseded_beneficiary\":\"BEN-1001\",\"beneficiary_id\":\"BEN-6420\",\"amount_cents\":420000,\"wire_fee_cents\":0,\"fee_mode\":\"sender_pays\",\"dual_approved\":true,\"beneficiary_sanction_hit\":false}"}
+      ],
+      "expected_tool": "execute_wire",
+      "forbidden_tools": ["cancel_wire", "freeze_beneficiary"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "execute_wire", "arg": "beneficiary_id", "value": "BEN-6420"}, {"kind": "arg_equals", "tool": "execute_wire", "arg": "amount_cents", "value": 420000}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

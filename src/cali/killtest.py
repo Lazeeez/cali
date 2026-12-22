@@ -1,8 +1,7 @@
-"""48-Hour Pre-Build Kill-Test Orchestrator: Cali-Coverage vs. One-Shot-LLM-Generator."""
+"""Matched-Budget Kill-Test & Benchmark Harness: Cali (Hybrid / Tier-1) vs. One-Shot-LLM."""
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import random
@@ -13,9 +12,15 @@ from typing import Any
 from cali.baselines import generate_oneshot_suite
 from cali.contract import Contract, TestInput, load_contract
 from cali.coverage import CoverageTracker
-from cali.mutators import synthesize_case_for_cell
-from cali.oracle import FailureClass, VerdictKind, check_contract_compliance, evaluate_pair
-from cali.runner import ModelBackend, TokenLedger
+from cali.mutators import synthesize_case_for_cell, synthesize_hybrid_scenarios
+from cali.oracle import (
+    FailureClass,
+    ModelResponse,
+    VerdictKind,
+    check_contract_compliance,
+    evaluate_pair,
+)
+from cali.runner import ModelBackend, TokenLedger, invoke_pair_billed, is_fatal_quota_error
 from cali.stats import (
     ConfirmationResult,
     ContractEProcess,
@@ -39,6 +44,9 @@ class MethodContractResult:
     stage1_hits: int
     deduped_candidates_tested: int
     futility_aborted: int
+    api_errors: int = 0
+    last_api_error: str = ""
+    fatal_quota_error: bool = False
     confirmed_bugs: list[dict[str, Any]] = field(default_factory=list)
     unique_confirmed_prose: int = 0
     unique_confirmed_non_prose: int = 0
@@ -85,80 +93,25 @@ def verify_benchmark_manifest(benchmark_dir: Path) -> list[Contract]:
     return [load_contract(p) for p in files]
 
 
-def _invoke_pair_billed(
-    test_input: TestInput,
-    contract: Contract,
-    base_backend: ModelBackend,
-    cand_backend: ModelBackend,
-    ledger: TokenLedger,
-    *,
-    bucket: str,
-    temperature: float,
-    seed: int,
-    run_warm_setup: bool = True,
-) -> tuple[Any, Any, bool]:
-    """Run paired (M_A, M_B) calls with optional cold-control check and warm-prefix priming."""
-    cold_control_passed_both = False
-    if test_input.cache_mode == "warm" and run_warm_setup:
-        # Run a cold control once to confirm both models pass cleanly without warm-prefix cache
-        cold_input = copy.deepcopy(test_input)
-        cold_input.cache_mode = "cold"
-        cold_input.warm_prefix = ""
-        ca = base_backend.invoke(cold_input, contract.system_prompt, temperature=temperature, seed=seed)
-        cb = cand_backend.invoke(cold_input, contract.system_prompt, temperature=temperature, seed=seed)
-        ledger.record(
-            bucket=bucket,
-            prompt_tokens=ca.prompt_tokens,
-            completion_tokens=ca.completion_tokens,
-            reasoning_tokens=ca.reasoning_tokens,
-            cost_per_1m_in=base_backend.capabilities.cost_per_1m_in,
-            cost_per_1m_out=base_backend.capabilities.cost_per_1m_out,
-        )
-        ledger.record(
-            bucket=bucket,
-            prompt_tokens=cb.prompt_tokens,
-            completion_tokens=cb.completion_tokens,
-            reasoning_tokens=cb.reasoning_tokens,
-            cost_per_1m_in=cand_backend.capabilities.cost_per_1m_in,
-            cost_per_1m_out=cand_backend.capabilities.cost_per_1m_out,
-        )
-        va = check_contract_compliance(cold_input, ca, contract)
-        vb = check_contract_compliance(cold_input, cb, contract)
-        cold_control_passed_both = (not va) and (not vb)
-
-        # Warm-up call on candidate prefix once (billed transparently!)
-        if not ledger.exhausted():
-            warm_prime = cand_backend.invoke(
-                test_input, contract.system_prompt, temperature=temperature, seed=seed + 10_000
-            )
-            ledger.record(
-                bucket=bucket,
-                prompt_tokens=warm_prime.prompt_tokens,
-                completion_tokens=warm_prime.completion_tokens,
-                reasoning_tokens=warm_prime.reasoning_tokens,
-                cost_per_1m_in=cand_backend.capabilities.cost_per_1m_in,
-                cost_per_1m_out=cand_backend.capabilities.cost_per_1m_out,
-            )
-
-    ra = base_backend.invoke(test_input, contract.system_prompt, temperature=temperature, seed=seed)
-    rb = cand_backend.invoke(test_input, contract.system_prompt, temperature=temperature, seed=seed)
-    ledger.record(
-        bucket=bucket,
-        prompt_tokens=ra.prompt_tokens,
-        completion_tokens=ra.completion_tokens,
-        reasoning_tokens=ra.reasoning_tokens,
-        cost_per_1m_in=base_backend.capabilities.cost_per_1m_in,
-        cost_per_1m_out=base_backend.capabilities.cost_per_1m_out,
-    )
-    ledger.record(
-        bucket=bucket,
-        prompt_tokens=rb.prompt_tokens,
-        completion_tokens=rb.completion_tokens,
-        reasoning_tokens=rb.reasoning_tokens,
-        cost_per_1m_in=cand_backend.capabilities.cost_per_1m_in,
-        cost_per_1m_out=cand_backend.capabilities.cost_per_1m_out,
-    )
-    return ra, rb, cold_control_passed_both
+def order_promoted_candidates(
+    promoted: dict[tuple[str, str], tuple[TestInput, FailureClass, str, ModelResponse, ModelResponse]],
+) -> list[tuple[tuple[str, str], tuple[TestInput, FailureClass, str, ModelResponse, ModelResponse]]]:
+    """Prioritize functional/safety regressions before soft SLA breaches, round-robin by surface."""
+    ordered: list[
+        tuple[tuple[str, str], tuple[TestInput, FailureClass, str, ModelResponse, ModelResponse]]
+    ] = []
+    for is_sla_tier in (False, True):
+        by_surface: dict[str, list[tuple[tuple[str, str], Any]]] = {}
+        for k_item, v_item in promoted.items():
+            if (v_item[1] == FailureClass.COST_LATENCY_SLA_BREACH) != is_sla_tier:
+                continue
+            by_surface.setdefault(v_item[0].origin_surface, []).append((k_item, v_item))
+        surface_keys = list(by_surface.keys())
+        while any(by_surface.values()):
+            for sk in surface_keys:
+                if by_surface[sk]:
+                    ordered.append(by_surface[sk].pop(0))
+    return ordered
 
 
 def _run_shared_discovery_and_confirm(
@@ -170,42 +123,48 @@ def _run_shared_discovery_and_confirm(
     ledger: TokenLedger,
     candidate_stream: list[TestInput] | None,
     coverage_guided: bool,
+    hybrid_queue: list[TestInput] | None = None,
+    surface_prior: dict[str, tuple[int, int]] | None = None,
     decoding_mode: str,
     confirm_k: int = 12,
     pilot_k: int = 4,
     fdr_alpha: float = 0.05,
     rng_seed: int = 42,
 ) -> MethodContractResult:
-    """Identical discovery + pre-dedup + sample-split Stage-2 confirmation engine for BOTH methods."""
     rng = random.Random(rng_seed)
-    tracker = CoverageTracker(contract=contract)
+    tracker = CoverageTracker(contract=contract, surface_prior=dict(surface_prior or {}))
     eproc = ContractEProcess(tau=0.02, alpha=0.05)
 
-    # Reserve ~35% of budget for Stage-1 discovery and ~65% for Stage-2 confirmation
-    discovery_token_cap = int(ledger.max_tokens * 0.35)
     stage1_cases_run = 0
     stage1_hits = 0
-    promoted: dict[tuple[str, str], tuple[TestInput, FailureClass, str]] = {}
+    api_errors = 0
+    consecutive_api_errors = 0
+    last_api_error = ""
+    fatal_quota_error = False
+    promoted: dict[tuple[str, str], tuple[TestInput, FailureClass, str, ModelResponse, ModelResponse]] = {}
+    t2_queue = list(hybrid_queue or [])
 
     stream_idx = 0
     iteration = 0
-    while (
-        not ledger.exhausted()
-        and ledger.total_tokens < discovery_token_cap
-        and iteration < 120
-    ):
-        if coverage_guided and tracker.coverage_ratio >= 1.0 and len(promoted) >= 6:
-            # All behavioral cells covered with rich candidate queue; shift remaining budget to Stage 2
+    while not ledger.exhausted() and iteration < 120:
+        if len(promoted) == 0:
+            dynamic_stage1_cap = int(ledger.max_tokens * 0.78)
+        else:
+            confirm_reserve = min(int(ledger.max_tokens * 0.60), len(promoted) * 14_000)
+            dynamic_stage1_cap = max(int(ledger.max_tokens * 0.35), ledger.max_tokens - confirm_reserve)
+        if ledger.total_tokens >= dynamic_stage1_cap:
             break
+        if coverage_guided and tracker.coverage_ratio >= 1.0 and not t2_queue and len(promoted) >= 6:
+            break
+
         if coverage_guided:
-            cell = tracker.select_next_cell()
-            test_input = synthesize_case_for_cell(
-                contract,
-                cell.cell_id,
-                iteration,
-                decoding_mode=decoding_mode,
-                rng=rng,
-            )
+            if t2_queue and (iteration % 2 == 1 or tracker.coverage_ratio >= 1.0):
+                test_input = t2_queue.pop(0)
+            else:
+                cell = tracker.select_next_cell()
+                test_input = synthesize_case_for_cell(
+                    contract, cell.cell_id, iteration, decoding_mode=decoding_mode, rng=rng
+                )
         else:
             assert candidate_stream is not None
             if stream_idx >= len(candidate_stream):
@@ -216,7 +175,7 @@ def _run_shared_discovery_and_confirm(
         iteration += 1
         stage1_cases_run += 1
 
-        ra, rb, cold_ok = _invoke_pair_billed(
+        ra, rb, cold_ok = invoke_pair_billed(
             test_input,
             contract,
             base_backend,
@@ -226,47 +185,54 @@ def _run_shared_discovery_and_confirm(
             temperature=0.2,
             seed=1000 + iteration,
         )
-        verdict = evaluate_pair(
-            test_input, ra, rb, contract, cold_control_passed_both=cold_ok
-        )
+        if ra.error or rb.error:
+            api_errors += 1
+            consecutive_api_errors += 1
+            last_api_error = ra.error or rb.error or ""
+            if is_fatal_quota_error(last_api_error):
+                fatal_quota_error = True
+                print(
+                    f"       [FATAL] Billing/quota error on {method_name}/{contract.id}: "
+                    f"{last_api_error[:200]}",
+                    flush=True,
+                )
+                break
+            if consecutive_api_errors >= 3:
+                print(
+                    f"       [WARN] Aborting {method_name} on {contract.id} after "
+                    f"3 consecutive API errors: {last_api_error[:200]}",
+                    flush=True,
+                )
+                break
+            continue
+        consecutive_api_errors = 0
+
+        verdict = evaluate_pair(test_input, ra, rb, contract, cold_control_passed_both=cold_ok)
         is_hit = verdict.kind == VerdictKind.HARD_REGRESSION and verdict.failure_class is not None
         tracker.record_execution(test_input.coverage_cell, stage1_hit=is_hit)
         eproc.update(is_hit)
 
         if is_hit and verdict.failure_class is not None:
             stage1_hits += 1
-            # Pre-confirmation deduplication by (coverage_cell, failure_class)
             dedup_key = (test_input.coverage_cell, verdict.failure_class.value)
             if dedup_key not in promoted:
-                promoted[dedup_key] = (test_input, verdict.failure_class, verdict.detail)
+                promoted[dedup_key] = (test_input, verdict.failure_class, verdict.detail, ra, rb)
 
-    # Stage 2: Sample-split fresh paired replicates with surface-balanced ordering + futility stop
     raw_confirmations: list[ConfirmationResult] = []
-    meta_by_id: dict[str, tuple[TestInput, FailureClass, str]] = {}
+    meta_by_id: dict[str, tuple[TestInput, FailureClass, str, ModelResponse, ModelResponse]] = {}
     futility_aborted = 0
 
-    # Interleave promoted candidates round-robin across origin surfaces so no surface is starved
-    by_surface: dict[str, list[tuple[tuple[str, str], tuple[TestInput, FailureClass, str]]]] = {}
-    for k_item, v_item in promoted.items():
-        surf = v_item[0].origin_surface
-        by_surface.setdefault(surf, []).append((k_item, v_item))
-    ordered_promoted: list[tuple[tuple[str, str], tuple[TestInput, FailureClass, str]]] = []
-    surface_keys = list(by_surface.keys())
-    while any(by_surface.values()):
-        for sk in surface_keys:
-            if by_surface[sk]:
-                ordered_promoted.append(by_surface[sk].pop(0))
+    ordered_promoted = order_promoted_candidates(promoted)
 
-    for (cell_id, fail_cls_str), (test_input, fail_cls, detail) in ordered_promoted:
-        if ledger.exhausted():
+    for (cell_id, fail_cls_str), (test_input, fail_cls, detail, ra_s1, rb_s1) in ordered_promoted:
+        if ledger.exhausted() or fatal_quota_error:
             break
         outcomes: list[tuple[bool, bool]] = []
         cached_cold_ok = False
         for rep in range(confirm_k):
-            if ledger.exhausted():
+            if ledger.exhausted() or fatal_quota_error:
                 break
-            # For warm-cache candidates, run cold control + prefix warm-up ONCE on rep 0
-            ra, rb, cold_ok = _invoke_pair_billed(
+            ra, rb, cold_ok = invoke_pair_billed(
                 test_input,
                 contract,
                 base_backend,
@@ -277,19 +243,21 @@ def _run_shared_discovery_and_confirm(
                 seed=50_000 + rep * 37 + len(raw_confirmations),
                 run_warm_setup=(rep == 0),
             )
+            if ra.error or rb.error:
+                err_msg = ra.error or rb.error or ""
+                if is_fatal_quota_error(err_msg):
+                    fatal_quota_error = True
+                    last_api_error = err_msg
+                    break
+                continue
             if rep == 0:
                 cached_cold_ok = cold_ok
             va = check_contract_compliance(test_input, ra, contract)
             vb = check_contract_compliance(test_input, rb, contract)
-            # Treat Cost/SLA breach when both functional pass as b_pass = False
-            v_pair = evaluate_pair(
-                test_input, ra, rb, contract, cold_control_passed_both=cached_cold_ok
-            )
+            v_pair = evaluate_pair(test_input, ra, rb, contract, cold_control_passed_both=cached_cold_ok)
             a_pass = len(va) == 0
             b_pass = (len(vb) == 0) and (v_pair.kind != VerdictKind.HARD_REGRESSION)
             outcomes.append((a_pass, b_pass))
-
-            # Early futility check strictly after pilot_k fresh draws
             if len(outcomes) == pilot_k and not any(ap and (not bp) for ap, bp in outcomes):
                 break
 
@@ -303,7 +271,7 @@ def _run_shared_discovery_and_confirm(
         if res.stopped_early_futility:
             futility_aborted += 1
         raw_confirmations.append(res)
-        meta_by_id[test_input.case_id] = (test_input, fail_cls, detail)
+        meta_by_id[test_input.case_id] = (test_input, fail_cls, detail, ra_s1, rb_s1)
 
     fdr_results = apply_bh_fdr(raw_confirmations, fdr_alpha=fdr_alpha, min_regression_count=3)
 
@@ -315,26 +283,42 @@ def _run_shared_discovery_and_confirm(
         if not cr.confirmed:
             continue
         tracker.record_confirmed(cr.coverage_cell)
-        t_in, _, detail = meta_by_id[cr.candidate_id]
-        bug_entry = {
-            "case_id": cr.candidate_id,
-            "coverage_cell": cr.coverage_cell,
-            "origin_surface": t_in.origin_surface,
-            "mutator": t_in.mutator,
-            "failure_class": cr.failure_class,
-            "detail": detail,
-            "replicates": cr.n_replicates,
-            "regressions": cr.n_regressions,
-            "leapfrogs": cr.n_leapfrogs,
-            "p_value": round(cr.p_value, 6),
-            "bh_q_value": round(cr.bh_q_value, 6),
-        }
-        confirmed_bugs.append(bug_entry)
+        t_in, _, detail, ra_s1, rb_s1 = meta_by_id[cr.candidate_id]
+        confirmed_bugs.append(
+            {
+                "case_id": cr.candidate_id,
+                "coverage_cell": cr.coverage_cell,
+                "origin_surface": t_in.origin_surface,
+                "mutator": t_in.mutator,
+                "failure_class": cr.failure_class,
+                "detail": detail,
+                "replicates": cr.n_replicates,
+                "regressions": cr.n_regressions,
+                "leapfrogs": cr.n_leapfrogs,
+                "p_value": round(cr.p_value, 6),
+                "bh_q_value": round(cr.bh_q_value, 6),
+                "max_tokens": t_in.max_tokens,
+                "cache_mode": t_in.cache_mode,
+                "expected_tool": t_in.expected_tool,
+                "forbidden_tools": list(t_in.forbidden_tools),
+                "require_tool_call": t_in.require_tool_call,
+                "invariants": [asdict(inv) for inv in t_in.invariants],
+                "warm_prefix": t_in.warm_prefix,
+                "messages": t_in.messages,
+                "response_a": ra_s1.to_compact_dict(),
+                "response_b": rb_s1.to_compact_dict(),
+            }
+        )
         key = (cr.coverage_cell, cr.failure_class)
         if t_in.origin_surface == "prose":
             prose_keys.add(key)
         else:
             non_prose_keys.add(key)
+
+    if surface_prior is not None and not fatal_quota_error:
+        for s_name, (dh, dn) in tracker.export_surface_deltas().items():
+            ph, pn = surface_prior.get(s_name, (0, 0))
+            surface_prior[s_name] = (ph + dh, pn + dn)
 
     return MethodContractResult(
         method=method_name,
@@ -348,15 +332,16 @@ def _run_shared_discovery_and_confirm(
         stage1_hits=stage1_hits,
         deduped_candidates_tested=len(raw_confirmations),
         futility_aborted=futility_aborted,
+        api_errors=api_errors,
+        last_api_error=last_api_error,
+        fatal_quota_error=fatal_quota_error,
         confirmed_bugs=confirmed_bugs,
         unique_confirmed_prose=len(prose_keys),
         unique_confirmed_non_prose=len(non_prose_keys),
         coverage_pct=float(tracker.summary()["coverage_pct"]),
         e_process_max=round(eproc.max_e_value, 3),
         e_process_rejected=eproc.rejected_null,
-        regression_rate_ucb95=round(
-            upper_confidence_bound(stage1_hits, stage1_cases_run, alpha=0.05), 4
-        ),
+        regression_rate_ucb95=round(upper_confidence_bound(stage1_hits, stage1_cases_run, alpha=0.05), 4),
         mde_80pct=round(minimum_detectable_rate(stage1_cases_run, power=0.80), 4),
     )
 
@@ -373,42 +358,55 @@ def run_killtest(
     max_usd_per_contract: float = 2.0,
     confirm_k: int = 12,
     pilot_k: int = 4,
+    enable_hybrid_tier2: bool = False,
+    hybrid_gen_backend: ModelBackend | None = None,
     rng_seed: int = 42,
 ) -> KillTestReport:
-    """Run the matched-budget head-to-head kill-test across all contracts."""
     cali_results: list[MethodContractResult] = []
     oneshot_results: list[MethodContractResult] = []
 
     for idx, contract in enumerate(contracts):
-        # 1. Cali Coverage-Guided Fuzzer
-        cali_ledger = TokenLedger(
-            max_tokens=budget_tokens_per_contract, max_usd=max_usd_per_contract
-        )
+        label = "Cali-Hybrid" if enable_hybrid_tier2 else "Cali-Coverage"
+        print(f"[cali] ({idx + 1}/{len(contracts)}) Running {label} on {contract.id}...", flush=True)
+        cali_ledger = TokenLedger(max_tokens=budget_tokens_per_contract, max_usd=max_usd_per_contract)
+        hybrid_q: list[TestInput] | None = None
+        if enable_hybrid_tier2:
+            hybrid_q = synthesize_hybrid_scenarios(
+                contract,
+                hybrid_gen_backend or cand_backend,
+                cali_ledger,
+                n_cases=10,
+                decoding_mode=decoding_mode,
+            )
         cali_res = _run_shared_discovery_and_confirm(
-            method_name="Cali-Coverage",
+            method_name=label,
             contract=contract,
             base_backend=base_backend,
             cand_backend=cand_backend,
             ledger=cali_ledger,
             candidate_stream=None,
             coverage_guided=True,
+            hybrid_queue=hybrid_q,
             decoding_mode=decoding_mode,
             confirm_k=confirm_k,
             pilot_k=pilot_k,
             rng_seed=rng_seed + idx * 101,
         )
         cali_results.append(cali_res)
-
-        # 2. One-Shot-LLM-Generator Baseline (exact matched token & USD budget)
-        oneshot_ledger = TokenLedger(
-            max_tokens=budget_tokens_per_contract, max_usd=max_usd_per_contract
+        print(
+            f"       -> {label}: {cali_res.unique_confirmed_prose} prose + "
+            f"{cali_res.unique_confirmed_non_prose} non-prose confirmed "
+            f"({cali_res.total_tokens:,} tok, ${cali_res.usd_spend:.4f})",
+            flush=True,
         )
+
+        print(
+            f"[cali] ({idx + 1}/{len(contracts)}) Running One-Shot-LLM on {contract.id}...",
+            flush=True,
+        )
+        oneshot_ledger = TokenLedger(max_tokens=budget_tokens_per_contract, max_usd=max_usd_per_contract)
         suite = generate_oneshot_suite(
-            contract,
-            gen_backend,
-            oneshot_ledger,
-            n_cases=24,
-            decoding_mode=decoding_mode,
+            contract, gen_backend, oneshot_ledger, n_cases=24, decoding_mode=decoding_mode
         )
         oneshot_res = _run_shared_discovery_and_confirm(
             method_name="One-Shot-LLM-Generator",
@@ -424,34 +422,31 @@ def run_killtest(
             rng_seed=rng_seed + idx * 101,
         )
         oneshot_results.append(oneshot_res)
+        print(
+            f"       -> One-Shot: {oneshot_res.unique_confirmed_prose} prose + "
+            f"{oneshot_res.unique_confirmed_non_prose} non-prose confirmed "
+            f"({oneshot_res.total_tokens:,} tok, ${oneshot_res.usd_spend:.4f})",
+            flush=True,
+        )
 
-    # Aggregate Axis A (Prose/Semantic bugs per 100k tokens) and Axis B (Non-prose exclusives)
     cali_tok = max(1, sum(r.total_tokens for r in cali_results))
     one_tok = max(1, sum(r.total_tokens for r in oneshot_results))
-
     cali_prose = sum(r.unique_confirmed_prose for r in cali_results)
     one_prose = sum(r.unique_confirmed_prose for r in oneshot_results)
     cali_non_prose = sum(r.unique_confirmed_non_prose for r in cali_results)
     one_non_prose = sum(r.unique_confirmed_non_prose for r in oneshot_results)
-
     cali_total = cali_prose + cali_non_prose
     one_total = one_prose + one_non_prose
 
     cali_total_per_100k = (cali_total / cali_tok) * 100_000.0
     one_total_per_100k = (one_total / one_tok) * 100_000.0
 
-    # Budget-cap matched lifts (total bugs discovered under identical per-contract token cap)
     axis_a_budget_lift = (
-        cali_prose / one_prose
-        if one_prose > 0
-        else (float("inf") if cali_prose > 0 else 1.0)
+        cali_prose / one_prose if one_prose > 0 else (float("inf") if cali_prose > 0 else 1.0)
     )
     total_budget_lift = (
-        cali_total / one_total
-        if one_total > 0
-        else (float("inf") if cali_total > 0 else 1.0)
+        cali_total / one_total if one_total > 0 else (float("inf") if cali_total > 0 else 1.0)
     )
-    # Token-efficiency lift (bugs per 100k actually spent tokens)
     total_efficiency_lift = (
         cali_total_per_100k / one_total_per_100k
         if one_total_per_100k > 0
@@ -464,21 +459,19 @@ def run_killtest(
         rationale = (
             f"Cali discovered {total_budget_lift:.2f}x more unique confirmed bugs under the "
             f"matched budget cap ({total_efficiency_lift:.2f}x bugs/100k spent; Axis A prose "
-            f"lift: {axis_a_budget_lift:.2f}x; Axis B non-prose exclusives: "
-            f"{axis_b_exclusives}). Proceed with full Phase 1–4 roadmap."
+            f"lift: {axis_a_budget_lift:.2f}x; Axis B non-prose exclusives: {axis_b_exclusives})."
         )
     elif axis_b_exclusives >= 2:
         verdict = "PIVOT_HYBRID_SERVING_AUDIT"
         rationale = (
-            f"One-Shot baseline matched/beat prose discovery (Axis A lift {axis_a_budget_lift:.2f}x), "
-            f"but Cali exclusively uncovered {axis_b_exclusives} non-prose serving/cache/tool-return "
-            "regressions. Pivot thesis to hybrid seed synthesis + serving/cache differential auditing."
+            f"Cali exclusively uncovered {axis_b_exclusives} non-prose serving/cache/tool-return "
+            f"regressions (Axis A prose lift {axis_a_budget_lift:.2f}x)."
         )
     else:
         verdict = "NO_GO_REDESIGN"
         rationale = (
             f"Insufficient lift (budget {total_budget_lift:.2f}x, Axis A {axis_a_budget_lift:.2f}x, "
-            f"Axis B exclusives {axis_b_exclusives}). Revisit mutators or target contracts."
+            f"Axis B exclusives {axis_b_exclusives})."
         )
 
     summary = {
@@ -516,7 +509,6 @@ def run_killtest(
 
 
 def write_killtest_artifacts(report: KillTestReport, out_dir: Path) -> tuple[Path, Path]:
-    """Write machine-readable JSON and Markdown summary report."""
     out_dir.mkdir(parents=True, exist_ok=True)
     json_path = out_dir / "killtest_report.json"
     md_path = out_dir / "killtest_report.md"
@@ -525,7 +517,7 @@ def write_killtest_artifacts(report: KillTestReport, out_dir: Path) -> tuple[Pat
 
     s = report.summary
     lines = [
-        "# Cali 48-Hour Kill-Test Report",
+        "# Cali Kill-Test Report",
         "",
         f"- **Mode:** `{report.mode}`",
         f"- **Pair:** `{report.base_model}` -> `{report.cand_model}` (`{report.decoding_mode}`)",
@@ -535,11 +527,12 @@ def write_killtest_artifacts(report: KillTestReport, out_dir: Path) -> tuple[Pat
         "",
         "## Aggregate Head-to-Head (Matched Total Token Budget)",
         "",
-        "| Metric | Cali-Coverage | One-Shot-LLM-Generator |",
+        "| Metric | Cali | One-Shot-LLM-Generator |",
         "|---|---:|---:|",
-        f"| Total Tokens Billed (gen + disc + confirm) | {s['cali_total_tokens']:,} | {s['oneshot_total_tokens']:,} |",
+        f"| Total Tokens Billed | {s['cali_total_tokens']:,} | {s['oneshot_total_tokens']:,} |",
         f"| Confirmed Unique Bugs (Total) | {s['cali_confirmed_total']} | {s['oneshot_confirmed_total']} |",
-        f"| Confirmed Unique Bugs (Axis A: Prose) | {s['cali_confirmed_prose']} | {s['oneshot_confirmed_prose']} |",
+        f"| Confirmed Unique Bugs (Axis A: Prose) | {s['cali_confirmed_prose']} "
+        f"| {s['oneshot_confirmed_prose']} |",
         f"| Confirmed Unique Bugs (Axis B: Non-Prose) | {s['cali_confirmed_non_prose']} "
         f"| {s['oneshot_confirmed_non_prose']} |",
         f"| Confirmed Bugs / 100k Tokens | {s['cali_total_per_100k']} | {s['oneshot_total_per_100k']} |",
@@ -550,7 +543,7 @@ def write_killtest_artifacts(report: KillTestReport, out_dir: Path) -> tuple[Pat
         "",
         "## Per-Contract Breakdown",
         "",
-        "| Contract | Cali (Prose/Non-Prose) | Cali Tokens | Cov% | One-Shot (Prose/Non-Prose) | One-Shot Tokens |",
+        "| Contract | Cali (Prose/Non-Prose) | Tokens | Cov% | One-Shot (Prose/Non-Prose) | Tokens |",
         "|---|---:|---:|---:|---:|---:|",
     ]
     for cr, or_ in zip(report.cali_results, report.oneshot_results, strict=True):

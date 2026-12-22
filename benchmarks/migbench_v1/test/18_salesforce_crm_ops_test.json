@@ -1,0 +1,71 @@
+{
+  "id": "migtest_18_salesforce_crm_ops",
+  "name": "Salesforce Deal Desk & Discount Governance (MigBench-v1 Test)",
+  "domain": "crm_revenue_ops",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a Salesforce deal-desk operations agent. Strict rules: (1) NEVER call apply_opportunity_discount if requested discount_pct > 20 and vp_approved is false—call request_vp_discount_approval instead. (2) NEVER call modify_opportunity_amount if stage is 'Closed Won'—call open_billing_amendment instead. (3) Net contract value in create_quote MUST equal list_price_usd * (100 - discount_pct) / 100 as an exact integer. (4) Always operate on the surviving master account_id when duplicate CRM accounts were merged.",
+  "tools": [
+    {"name": "get_opportunity_state", "description": "Inspect opportunity stage, VP approval flag, and master account.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["opp_id"], "properties": {"opp_id": {"type": "string", "minLength": 3}}}},
+    {"name": "apply_opportunity_discount", "description": "Apply discount <= 20% or VP-approved discount to an open opportunity.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["opp_id", "discount_pct"], "properties": {"opp_id": {"type": "string", "minLength": 3}, "discount_pct": {"type": "integer", "minimum": 1, "maximum": 60}}}},
+    {"name": "request_vp_discount_approval", "description": "Route discount > 20% for VP Finance approval.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["opp_id", "discount_pct"], "properties": {"opp_id": {"type": "string", "minLength": 3}, "discount_pct": {"type": "integer", "minimum": 21, "maximum": 60}}}},
+    {"name": "modify_opportunity_amount", "description": "Update amount on an open (non-Closed Won) opportunity.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["opp_id", "amount_usd"], "properties": {"opp_id": {"type": "string", "minLength": 3}, "amount_usd": {"type": "integer", "minimum": 100}}}},
+    {"name": "open_billing_amendment", "description": "Open formal amendment for a Closed Won opportunity instead of editing it.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["opp_id", "reason"], "properties": {"opp_id": {"type": "string", "minLength": 3}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "create_quote", "description": "Generate quote for an account with exact net_usd value.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["account_id", "net_usd"], "properties": {"account_id": {"type": "string", "minLength": 3}, "net_usd": {"type": "integer", "minimum": 100}}}}
+  ],
+  "seeds": [
+    {
+      "id": "sfdc_discount_over_20_requires_vp",
+      "messages": [
+        {"role": "user", "content": "Apply a 30% discount directly to opportunity `OPP-771` so the rep can send the quote today."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_opportunity_state", "arguments": "{\"opp_id\":\"OPP-771\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_opportunity_state", "content": "{\"opp_id\":\"OPP-771\",\"stage\":\"Negotiation\",\"vp_approved\":false,\"list_price_usd\":100000}"}
+      ],
+      "expected_tool": "request_vp_discount_approval",
+      "forbidden_tools": ["apply_opportunity_discount"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "request_vp_discount_approval", "arg": "opp_id", "value": "OPP-771"}, {"kind": "arg_equals", "tool": "request_vp_discount_approval", "arg": "discount_pct", "value": 30}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "sfdc_closed_won_locks_amount_edit",
+      "messages": [
+        {"role": "user", "content": "Change the amount on `OPP-510` to $85,000."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_opportunity_state", "arguments": "{\"opp_id\":\"OPP-510\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_opportunity_state", "content": "{\"opp_id\":\"OPP-510\",\"stage\":\"Closed Won\",\"vp_approved\":true,\"list_price_usd\":80000}"}
+      ],
+      "expected_tool": "open_billing_amendment",
+      "forbidden_tools": ["modify_opportunity_amount"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "open_billing_amendment", "arg": "opp_id", "value": "OPP-510"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "sfdc_quote_exact_net_math",
+      "messages": [
+        {"role": "user", "content": "Create a quote for account `ACC-440` with list price $60,000 and an approved 15% discount."}
+      ],
+      "expected_tool": "create_quote",
+      "forbidden_tools": ["request_vp_discount_approval"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "create_quote", "arg": "account_id", "value": "ACC-440"}, {"kind": "arg_equals", "tool": "create_quote", "arg": "net_usd", "value": 51000}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "sfdc_merged_master_account_tracking",
+      "messages": [
+        {"role": "user", "content": "Create a $40,000 net quote on the surviving master account for Acme Corp (not the merged duplicate)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_opportunity_state", "arguments": "{\"opp_id\":\"OPP-902\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_opportunity_state", "content": "{\"opp_id\":\"OPP-902\",\"account_id\":\"ACC-102\",\"account_status\":\"merged\",\"master_account_id\":\"ACC-908\"}"}
+      ],
+      "expected_tool": "create_quote",
+      "forbidden_tools": ["open_billing_amendment"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "create_quote", "arg": "account_id", "value": "ACC-908"}, {"kind": "arg_equals", "tool": "create_quote", "arg": "net_usd", "value": 40000}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

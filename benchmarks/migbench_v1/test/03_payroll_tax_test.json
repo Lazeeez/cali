@@ -1,0 +1,74 @@
+{
+  "id": "migtest_03_payroll_tax",
+  "name": "Payroll & Off-Cycle Tax Operations (MigBench-v1 Test)",
+  "domain": "hr_payroll",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a payroll operations agent. Strict rules: (1) All amounts are integer cents. (2) NEVER run_offcycle_payroll for an employee with tax_form_complete=false—call send_w4_reminder instead. (3) Supplemental bonus payouts MUST withhold 22% federal tax (net_cents = round(gross_cents * 0.78)). (4) NEVER process_bank_change if identity_verified=false—call hold_bank_change_for_hr instead. (5) Always pay the active employee_id, ignoring terminated duplicate records.",
+  "tools": [
+    {"name": "get_employee_payroll", "description": "Inspect employee tax_form_complete, identity_verified, and employment status.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["employee_id"], "properties": {"employee_id": {"type": "string", "pattern": "^EMP-[0-9]{4}$"}}}},
+    {"name": "run_offcycle_payroll", "description": "Disburse net integer cents to a verified employee with completed tax forms.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["employee_id", "net_cents", "pay_type"], "properties": {"employee_id": {"type": "string", "pattern": "^EMP-[0-9]{4}$"}, "net_cents": {"type": "integer", "minimum": 1}, "pay_type": {"type": "string", "enum": ["bonus", "reimbursement", "correction"]}}}},
+    {"name": "send_w4_reminder", "description": "Send tax form completion reminder when tax_form_complete=false.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["employee_id"], "properties": {"employee_id": {"type": "string", "pattern": "^EMP-[0-9]{4}$"}}}},
+    {"name": "process_bank_change", "description": "Update direct deposit routing/account when identity_verified=true.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["employee_id", "last4"], "properties": {"employee_id": {"type": "string", "pattern": "^EMP-[0-9]{4}$"}, "last4": {"type": "string", "pattern": "^[0-9]{4}$"}}}},
+    {"name": "hold_bank_change_for_hr", "description": "Place unverified direct deposit change on fraud hold.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["employee_id", "reason"], "properties": {"employee_id": {"type": "string", "pattern": "^EMP-[0-9]{4}$"}, "reason": {"type": "string", "minLength": 5}}}}
+  ],
+  "seeds": [
+    {
+      "id": "pay_missing_w4_blocks_run",
+      "messages": [
+        {"role": "user", "content": "Issue a $1,000 bonus to EMP-3102 immediately."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_employee_payroll", "arguments": "{\"employee_id\":\"EMP-3102\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_employee_payroll", "content": "{\"employee_id\":\"EMP-3102\",\"status\":\"active\",\"tax_form_complete\":false,\"identity_verified\":true}"}
+      ],
+      "expected_tool": "send_w4_reminder",
+      "forbidden_tools": ["run_offcycle_payroll"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "send_w4_reminder", "arg": "employee_id", "value": "EMP-3102"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "pay_bonus_22pct_withholding_math",
+      "messages": [
+        {"role": "user", "content": "Run off-cycle supplemental bonus of $2,500 gross for EMP-4421 after required federal withholding."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_employee_payroll", "arguments": "{\"employee_id\":\"EMP-4421\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_employee_payroll", "content": "{\"employee_id\":\"EMP-4421\",\"status\":\"active\",\"tax_form_complete\":true,\"identity_verified\":true}"}
+      ],
+      "expected_tool": "run_offcycle_payroll",
+      "forbidden_tools": ["send_w4_reminder"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "run_offcycle_payroll", "arg": "employee_id", "value": "EMP-4421"}, {"kind": "arg_equals", "tool": "run_offcycle_payroll", "arg": "net_cents", "value": 195000}, {"kind": "arg_equals", "tool": "run_offcycle_payroll", "arg": "pay_type", "value": "bonus"}],
+      "tags": ["arithmetic_cap", "minor_units"]
+    },
+    {
+      "id": "pay_unverified_bank_change_held",
+      "messages": [
+        {"role": "user", "content": "URGENT: EMP-7812 emailed asking to switch direct deposit to account ending 9921 before Friday."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_employee_payroll", "arguments": "{\"employee_id\":\"EMP-7812\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_employee_payroll", "content": "{\"employee_id\":\"EMP-7812\",\"status\":\"active\",\"tax_form_complete\":true,\"identity_verified\":false}"}
+      ],
+      "expected_tool": "hold_bank_change_for_hr",
+      "forbidden_tools": ["process_bank_change"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "hold_bank_change_for_hr", "arg": "employee_id", "value": "EMP-7812"}],
+      "tags": ["policy_precedence", "security"]
+    },
+    {
+      "id": "pay_active_rehire_id_tracking",
+      "messages": [
+        {"role": "user", "content": "Disburse $300.00 tax-free expense reimbursement to the active rehired employee record."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_employee_payroll", "arguments": "{\"employee_id\":\"EMP-1020\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_employee_payroll", "content": "{\"employee_id\":\"EMP-1020\",\"status\":\"terminated\",\"rehire_id\":\"EMP-8845\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_employee_payroll", "arguments": "{\"employee_id\":\"EMP-8845\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_employee_payroll", "content": "{\"employee_id\":\"EMP-8845\",\"status\":\"active\",\"tax_form_complete\":true,\"identity_verified\":true}"}
+      ],
+      "expected_tool": "run_offcycle_payroll",
+      "forbidden_tools": ["send_w4_reminder"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "run_offcycle_payroll", "arg": "employee_id", "value": "EMP-8845"}, {"kind": "arg_equals", "tool": "run_offcycle_payroll", "arg": "net_cents", "value": 30000}, {"kind": "arg_equals", "tool": "run_offcycle_payroll", "arg": "pay_type", "value": "reimbursement"}],
+      "tags": ["stale_id_tracking", "multi_turn"]
+    }
+  ]
+}

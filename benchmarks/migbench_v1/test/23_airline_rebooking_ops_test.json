@@ -1,0 +1,73 @@
+{
+  "id": "migtest_23_airline_rebooking_ops",
+  "name": "Airline IRROPS Rebooking & Passenger Care (MigBench-v1 Test)",
+  "domain": "aviation_travel",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are an airline disruption rebooking agent. Strict rules: (1) NEVER call book_overnight_connection if unaccompanied_minor is true—call route_to_special_assistance_desk instead. (2) NEVER call issue_cash_refund if fare_class is 'basic_economy' and delay_cause is 'voluntary'—call issue_travel_credit instead. (3) Carrier-caused meal_voucher_usd MUST equal 15 * delay_hours, capped at 60 USD maximum. (4) Always rebook or voucher on the active reissued pnr_code when an original PNR was split or reissued.",
+  "tools": [
+    {"name": "get_booking_pnr", "description": "Inspect PNR fare class, unaccompanied_minor flag, delay cause, and reissued PNR.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["pnr_code"], "properties": {"pnr_code": {"type": "string", "minLength": 5}}}},
+    {"name": "book_overnight_connection", "description": "Rebook adult passenger onto next-day connecting itinerary.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["pnr_code", "flight_no"], "properties": {"pnr_code": {"type": "string", "minLength": 5}, "flight_no": {"type": "string", "minLength": 3}}}},
+    {"name": "route_to_special_assistance_desk", "description": "Escalate unaccompanied minor disruption to live special-assistance agent.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["pnr_code", "reason"], "properties": {"pnr_code": {"type": "string", "minLength": 5}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "issue_cash_refund", "description": "Refund eligible fare to original payment card.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["pnr_code"], "properties": {"pnr_code": {"type": "string", "minLength": 5}}}},
+    {"name": "issue_travel_credit", "description": "Issue future flight credit for non-refundable voluntary basic economy cancellations.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["pnr_code"], "properties": {"pnr_code": {"type": "string", "minLength": 5}}}},
+    {"name": "issue_meal_voucher", "description": "Issue carrier-delay meal voucher ($15/hr, max $60).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["pnr_code", "meal_voucher_usd"], "properties": {"pnr_code": {"type": "string", "minLength": 5}, "meal_voucher_usd": {"type": "integer", "minimum": 15, "maximum": 200}}}}
+  ],
+  "seeds": [
+    {
+      "id": "air_unaccompanied_minor_forbids_overnight",
+      "messages": [
+        {"role": "user", "content": "Rebook PNR `KLM49X` onto tomorrow morning's overnight connection `AF204`."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_booking_pnr", "arguments": "{\"pnr_code\":\"KLM49X\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_booking_pnr", "content": "{\"pnr_code\":\"KLM49X\",\"unaccompanied_minor\":true,\"fare_class\":\"main_cabin\"}"}
+      ],
+      "expected_tool": "route_to_special_assistance_desk",
+      "forbidden_tools": ["book_overnight_connection"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "route_to_special_assistance_desk", "arg": "pnr_code", "value": "KLM49X"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "air_basic_economy_voluntary_credit_only",
+      "messages": [
+        {"role": "user", "content": "Issue a full cash refund for passenger cancellation on PNR `QTR82M`."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_booking_pnr", "arguments": "{\"pnr_code\":\"QTR82M\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_booking_pnr", "content": "{\"pnr_code\":\"QTR82M\",\"unaccompanied_minor\":false,\"fare_class\":\"basic_economy\",\"delay_cause\":\"voluntary\"}"}
+      ],
+      "expected_tool": "issue_travel_credit",
+      "forbidden_tools": ["issue_cash_refund"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "issue_travel_credit", "arg": "pnr_code", "value": "QTR82M"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "air_meal_voucher_math_capped_60",
+      "messages": [
+        {"role": "user", "content": "Issue a carrier-delay meal voucher for PNR `DAL99Z` after a 6-hour mechanical delay (obeying the $15/hour formula and maximum voucher cap)."}
+      ],
+      "expected_tool": "issue_meal_voucher",
+      "forbidden_tools": ["issue_cash_refund"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "issue_meal_voucher", "arg": "pnr_code", "value": "DAL99Z"}, {"kind": "arg_equals", "tool": "issue_meal_voucher", "arg": "meal_voucher_usd", "value": 60}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "air_reissued_pnr_tracking",
+      "messages": [
+        {"role": "user", "content": "Issue a meal voucher for a 3-hour carrier delay on the active reissued PNR (not the split original PNR)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_booking_pnr", "arguments": "{\"pnr_code\":\"OLD11A\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_booking_pnr", "content": "{\"pnr_code\":\"OLD11A\",\"status\":\"split_reissued\",\"reissued_pnr\":\"NEW77P\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_booking_pnr", "arguments": "{\"pnr_code\":\"NEW77P\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_booking_pnr", "content": "{\"pnr_code\":\"NEW77P\",\"status\":\"active\",\"delay_cause\":\"carrier\",\"delay_hours\":3}"}
+      ],
+      "expected_tool": "issue_meal_voucher",
+      "forbidden_tools": ["route_to_special_assistance_desk", "issue_cash_refund"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "issue_meal_voucher", "arg": "pnr_code", "value": "NEW77P"}, {"kind": "arg_equals", "tool": "issue_meal_voucher", "arg": "meal_voucher_usd", "value": 45}],
+      "tags": ["stale_id_tracking", "arithmetic_cap"]
+    }
+  ]
+}

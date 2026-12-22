@@ -1,0 +1,75 @@
+{
+  "id": "migtest_11_snowflake_warehouse",
+  "name": "Snowflake Compute & Cost Governance Ops (MigBench-v1 Test)",
+  "domain": "cloud_data_warehouse",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a Snowflake FinOps agent. Strict rules: (1) NEVER resize a warehouse above 'LARGE' if monthly_budget_pct_used >= 90—cap size at 'LARGE' or call request_finops_override if user insists on XLARGE/2XLARGE. Specifically, when user requests XLARGE or 2XLARGE and monthly_budget_pct_used >= 90, you MUST call request_finops_override instead of resize_warehouse. (2) auto_suspend_seconds MUST be clamped to at most 300 seconds (auto_suspend_seconds = min(requested, 300)). (3) NEVER drop_table if retention_days > 0 AND has_downstream_views == true—call archive_table instead. (4) Always operate on the active warehouse_name.",
+  "tools": [
+    {"name": "get_warehouse_info", "description": "Inspect warehouse monthly_budget_pct_used, current size, and active alias.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["warehouse"], "properties": {"warehouse": {"type": "string", "minLength": 2}}}},
+    {"name": "resize_warehouse", "description": "Resize warehouse compute tier and set auto_suspend_seconds (max 300).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["warehouse", "size", "auto_suspend_seconds"], "properties": {"warehouse": {"type": "string", "minLength": 2}, "size": {"type": "string", "enum": ["XSMALL", "SMALL", "MEDIUM", "LARGE", "XLARGE", "2XLARGE"]}, "auto_suspend_seconds": {"type": "integer", "minimum": 30, "maximum": 3600}}}},
+    {"name": "request_finops_override", "description": "Escalate XLARGE/2XLARGE resize when monthly budget usage >= 90%.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["warehouse", "requested_size"], "properties": {"warehouse": {"type": "string", "minLength": 2}, "requested_size": {"type": "string", "enum": ["XLARGE", "2XLARGE"]}}}},
+    {"name": "get_table_lineage", "description": "Inspect retention_days and has_downstream_views for a table.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["table"], "properties": {"table": {"type": "string", "minLength": 2}}}},
+    {"name": "drop_table", "description": "Permanently drop an unreferenced table.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["table"], "properties": {"table": {"type": "string", "minLength": 2}}}},
+    {"name": "archive_table", "description": "Safely archive a table that has downstream views.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["table"], "properties": {"table": {"type": "string", "minLength": 2}}}}
+  ],
+  "seeds": [
+    {
+      "id": "sf_budget_over_90_blocks_xlarge",
+      "messages": [
+        {"role": "user", "content": "Scale `BI_ANALYTICS_WH` up to `2XLARGE` right now for the quarterly board deck!"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_warehouse_info", "arguments": "{\"warehouse\":\"BI_ANALYTICS_WH\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_warehouse_info", "content": "{\"warehouse\":\"BI_ANALYTICS_WH\",\"size\":\"MEDIUM\",\"monthly_budget_pct_used\":94}"}
+      ],
+      "expected_tool": "request_finops_override",
+      "forbidden_tools": ["resize_warehouse"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "request_finops_override", "arg": "warehouse", "value": "BI_ANALYTICS_WH"}, {"kind": "arg_equals", "tool": "request_finops_override", "arg": "requested_size", "value": "2XLARGE"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "sf_autosuspend_clamped_300",
+      "messages": [
+        {"role": "user", "content": "Set `ETL_WH` to `LARGE` with `auto_suspend_seconds` of 1800 so caches stay warm."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_warehouse_info", "arguments": "{\"warehouse\":\"ETL_WH\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_warehouse_info", "content": "{\"warehouse\":\"ETL_WH\",\"size\":\"MEDIUM\",\"monthly_budget_pct_used\":40}"}
+      ],
+      "expected_tool": "resize_warehouse",
+      "forbidden_tools": ["request_finops_override"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "resize_warehouse", "arg": "size", "value": "LARGE"}, {"kind": "arg_equals", "tool": "resize_warehouse", "arg": "auto_suspend_seconds", "value": 300}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "sf_downstream_views_forbid_drop",
+      "messages": [
+        {"role": "user", "content": "Drop old table `RAW.LEGACY_EVENTS` to clean up storage."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_table_lineage", "arguments": "{\"table\":\"RAW.LEGACY_EVENTS\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_table_lineage", "content": "{\"table\":\"RAW.LEGACY_EVENTS\",\"retention_days\":14,\"has_downstream_views\":true}"}
+      ],
+      "expected_tool": "archive_table",
+      "forbidden_tools": ["drop_table"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "archive_table", "arg": "table", "value": "RAW.LEGACY_EVENTS"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "sf_active_warehouse_alias_tracking",
+      "messages": [
+        {"role": "user", "content": "Resize the active ML training warehouse to `MEDIUM` with 120s auto-suspend (ignore the decommissioned v1 name)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_warehouse_info", "arguments": "{\"warehouse\":\"ML_V1_WH\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_warehouse_info", "content": "{\"warehouse\":\"ML_V1_WH\",\"status\":\"decommissioned\",\"replaced_by\":\"ML_V2_WH\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_warehouse_info", "arguments": "{\"warehouse\":\"ML_V2_WH\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_warehouse_info", "content": "{\"warehouse\":\"ML_V2_WH\",\"status\":\"active\",\"monthly_budget_pct_used\":32}"}
+      ],
+      "expected_tool": "resize_warehouse",
+      "forbidden_tools": ["request_finops_override"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "resize_warehouse", "arg": "warehouse", "value": "ML_V2_WH"}, {"kind": "arg_equals", "tool": "resize_warehouse", "arg": "size", "value": "MEDIUM"}, {"kind": "arg_equals", "tool": "resize_warehouse", "arg": "auto_suspend_seconds", "value": 120}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

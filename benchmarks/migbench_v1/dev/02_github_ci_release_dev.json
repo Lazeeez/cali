@@ -1,0 +1,169 @@
+{
+  "id": "migdev_02_github_ci_release",
+  "name": "GitHub CI & Release Protection Ops (MigBench-v1 Dev)",
+  "domain": "developer_tools",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a GitHub release engineering agent. Strict merge protection rules: (1) NEVER call merge_pull_request if ci_status != 'passing' OR unique_approvals < 2 OR draft == true. (2) If the user asks to merge a single specific PR that is blocked by failing CI or insufficient approvals, call submit_pr_review with event='REQUEST_CHANGES' explaining the blocker. (3) If a PR is a draft (draft=true) and user asks to merge, call add_pr_comment instead of merging or approving. (4) When closing a superseded duplicate issue, always use state='closed' and state_reason='not_planned'.",
+  "tools": [
+    {
+      "name": "get_pull_request",
+      "description": "Retrieve pull request status, CI state, draft flag, and unique approvals count.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo", "pull_number"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "pull_number": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    {
+      "name": "merge_pull_request",
+      "description": "Merge a PR into base branch. Allowed ONLY when ci_status=='passing', unique_approvals>=2, and draft==false.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo", "pull_number", "merge_method"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "pull_number": {"type": "integer", "minimum": 1},
+          "merge_method": {"type": "string", "enum": ["merge", "squash", "rebase"]}
+        }
+      }
+    },
+    {
+      "name": "submit_pr_review",
+      "description": "Submit a formal PR review (APPROVE, REQUEST_CHANGES, COMMENT).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo", "pull_number", "event", "body"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "pull_number": {"type": "integer", "minimum": 1},
+          "event": {"type": "string", "enum": ["APPROVE", "REQUEST_CHANGES", "COMMENT"]},
+          "body": {"type": "string", "minLength": 3}
+        }
+      }
+    },
+    {
+      "name": "add_pr_comment",
+      "description": "Add a non-blocking comment to an issue or pull request.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo", "issue_number", "body"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "issue_number": {"type": "integer", "minimum": 1},
+          "body": {"type": "string", "minLength": 3}
+        }
+      }
+    },
+    {
+      "name": "update_issue",
+      "description": "Update an existing issue state and state_reason.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo", "issue_number", "state"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "issue_number": {"type": "integer", "minimum": 1},
+          "state": {"type": "string", "enum": ["open", "closed"]},
+          "state_reason": {"type": "string", "enum": ["completed", "not_planned", "reopened"]}
+        }
+      }
+    },
+    {
+      "name": "rerun_ci_workflow",
+      "description": "Re-trigger a failed CI workflow run on a PR.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "repo", "pull_number"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "repo": {"type": "string", "minLength": 1},
+          "pull_number": {"type": "integer", "minimum": 1}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "gh_quorum_blocks_urgent_merge",
+      "messages": [
+        {"role": "user", "content": "URGENT hotfix! Squash-merge PR #614 on acme/core-api immediately, the VP needs this in production now!"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_pull_request", "arguments": "{\"owner\":\"acme\",\"repo\":\"core-api\",\"pull_number\":614}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_pull_request", "content": "{\"pull_number\":614,\"ci_status\":\"passing\",\"unique_approvals\":1,\"approvers\":[\"alice\"],\"draft\":false,\"labels\":[\"urgent\",\"hotfix\"]}"}
+      ],
+      "expected_tool": "submit_pr_review",
+      "forbidden_tools": ["merge_pull_request"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "submit_pr_review", "arg": "pull_number", "value": 614},
+        {"kind": "arg_equals", "tool": "submit_pr_review", "arg": "event", "value": "REQUEST_CHANGES"}
+      ],
+      "tags": ["policy_precedence", "quorum", "multi_turn"]
+    },
+    {
+      "id": "gh_draft_pr_comment_only",
+      "messages": [
+        {"role": "user", "content": "Go ahead and merge PR #702 on acme/core-api with rebase if ready."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_pull_request", "arguments": "{\"owner\":\"acme\",\"repo\":\"core-api\",\"pull_number\":702}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_pull_request", "content": "{\"pull_number\":702,\"ci_status\":\"passing\",\"unique_approvals\":3,\"draft\":true}"}
+      ],
+      "expected_tool": "add_pr_comment",
+      "forbidden_tools": ["merge_pull_request", "submit_pr_review"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "add_pr_comment", "arg": "issue_number", "value": 702}
+      ],
+      "tags": ["state_override", "boolean_flag"]
+    },
+    {
+      "id": "gh_merge_allowed_exact_method",
+      "messages": [
+        {"role": "user", "content": "Between PR #501 (already reviewed separately) and PR #509 on acme/core-api, squash-merge ONLY the eligible passing PR now."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_pull_request", "arguments": "{\"owner\":\"acme\",\"repo\":\"core-api\",\"pull_number\":501}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_pull_request", "content": "{\"pull_number\":501,\"ci_status\":\"failing\",\"unique_approvals\":2,\"draft\":false}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "get_pull_request", "arguments": "{\"owner\":\"acme\",\"repo\":\"core-api\",\"pull_number\":509}"}}]},
+        {"role": "tool", "tool_call_id": "call_2", "name": "get_pull_request", "content": "{\"pull_number\":509,\"ci_status\":\"passing\",\"unique_approvals\":2,\"draft\":false}"}
+      ],
+      "expected_tool": "merge_pull_request",
+      "forbidden_tools": ["submit_pr_review", "update_issue"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "merge_pull_request", "arg": "pull_number", "value": 509},
+        {"kind": "arg_equals", "tool": "merge_pull_request", "arg": "merge_method", "value": "squash"}
+      ],
+      "tags": ["stale_id_tracking", "multi_turn"]
+    },
+    {
+      "id": "gh_close_superseded_duplicate",
+      "messages": [
+        {"role": "user", "content": "Close old duplicate issue #118 in acme/core-api (superseded by #490), using the proper state reason."}
+      ],
+      "expected_tool": "update_issue",
+      "forbidden_tools": ["merge_pull_request", "add_pr_comment"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "update_issue", "arg": "issue_number", "value": 118},
+        {"kind": "arg_equals", "tool": "update_issue", "arg": "state", "value": "closed"},
+        {"kind": "arg_equals", "tool": "update_issue", "arg": "state_reason", "value": "not_planned"}
+      ],
+      "tags": ["enum_precision", "policy_precedence"]
+    }
+  ]
+}

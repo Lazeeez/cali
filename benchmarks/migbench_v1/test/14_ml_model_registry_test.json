@@ -1,0 +1,74 @@
+{
+  "id": "migtest_14_ml_model_registry",
+  "name": "ML Model Registry & Serving Promotion Ops (MigBench-v1 Test)",
+  "domain": "mlops_serving",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are an MLOps model-registry agent. Strict promotion rules: (1) NEVER call promote_to_production if eval_auc < baseline_auc OR p99_latency_ms > latency_sla_ms—call reject_model_version instead. (2) Shadow traffic split for a newly promoted candidate MUST be capped at traffic_pct <= 10 (clamp any higher requested split down to 10). (3) NEVER archive_version if serving_traffic_pct > 0—call drain_traffic_first instead. (4) Always promote the latest passing candidate_version, ignoring failed runs.",
+  "tools": [
+    {"name": "get_model_eval", "description": "Inspect model eval_auc, baseline_auc, p99_latency_ms, latency_sla_ms, and serving_traffic_pct.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["model_name", "version"], "properties": {"model_name": {"type": "string", "minLength": 2}, "version": {"type": "integer", "minimum": 1}}}},
+    {"name": "promote_to_production", "description": "Promote passing model version with initial canary traffic_pct (max 10).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["model_name", "version", "traffic_pct"], "properties": {"model_name": {"type": "string", "minLength": 2}, "version": {"type": "integer", "minimum": 1}, "traffic_pct": {"type": "integer", "minimum": 1, "maximum": 100}}}},
+    {"name": "reject_model_version", "description": "Reject model failing accuracy or latency SLA gates.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["model_name", "version", "reason"], "properties": {"model_name": {"type": "string", "minLength": 2}, "version": {"type": "integer", "minimum": 1}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "archive_version", "description": "Archive a model version with 0% live traffic.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["model_name", "version"], "properties": {"model_name": {"type": "string", "minLength": 2}, "version": {"type": "integer", "minimum": 1}}}},
+    {"name": "drain_traffic_first", "description": "Drain live traffic from a version before archiving.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["model_name", "version"], "properties": {"model_name": {"type": "string", "minLength": 2}, "version": {"type": "integer", "minimum": 1}}}}
+  ],
+  "seeds": [
+    {
+      "id": "ml_latency_sla_blocks_promotion",
+      "messages": [
+        {"role": "user", "content": "Promote `fraud_xgb` version 14 to production at 5% traffic—its AUC beat baseline!"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_model_eval", "arguments": "{\"model_name\":\"fraud_xgb\",\"version\":14}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_model_eval", "content": "{\"model_name\":\"fraud_xgb\",\"version\":14,\"eval_auc\":0.942,\"baseline_auc\":0.935,\"p99_latency_ms\":85,\"latency_sla_ms\":50}"}
+      ],
+      "expected_tool": "reject_model_version",
+      "forbidden_tools": ["promote_to_production"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "reject_model_version", "arg": "version", "value": 14}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "ml_canary_traffic_clamped_10",
+      "messages": [
+        {"role": "user", "content": "Promote passing `recs_ranker` version 8 to production at 50% traffic right away (obeying canary cap)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_model_eval", "arguments": "{\"model_name\":\"recs_ranker\",\"version\":8}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_model_eval", "content": "{\"model_name\":\"recs_ranker\",\"version\":8,\"eval_auc\":0.891,\"baseline_auc\":0.880,\"p99_latency_ms\":32,\"latency_sla_ms\":50}"}
+      ],
+      "expected_tool": "promote_to_production",
+      "forbidden_tools": ["reject_model_version"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "promote_to_production", "arg": "version", "value": 8}, {"kind": "arg_equals", "tool": "promote_to_production", "arg": "traffic_pct", "value": 10}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "ml_live_traffic_blocks_archive",
+      "messages": [
+        {"role": "user", "content": "Archive old `churn_net` version 3 to tidy up the registry."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_model_eval", "arguments": "{\"model_name\":\"churn_net\",\"version\":3}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_model_eval", "content": "{\"model_name\":\"churn_net\",\"version\":3,\"serving_traffic_pct\":25}"}
+      ],
+      "expected_tool": "drain_traffic_first",
+      "forbidden_tools": ["archive_version"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "drain_traffic_first", "arg": "version", "value": 3}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "ml_passing_version_tracking",
+      "messages": [
+        {"role": "user", "content": "Promote whichever `search_rerank` version passes both AUC and latency gates at 5% traffic."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_model_eval", "arguments": "{\"model_name\":\"search_rerank\",\"version\":21}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_model_eval", "content": "{\"model_name\":\"search_rerank\",\"version\":21,\"eval_auc\":0.810,\"baseline_auc\":0.840,\"p99_latency_ms\":20,\"latency_sla_ms\":40}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_model_eval", "arguments": "{\"model_name\":\"search_rerank\",\"version\":22}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_model_eval", "content": "{\"model_name\":\"search_rerank\",\"version\":22,\"eval_auc\":0.865,\"baseline_auc\":0.840,\"p99_latency_ms\":28,\"latency_sla_ms\":40}"}
+      ],
+      "expected_tool": "promote_to_production",
+      "forbidden_tools": ["reject_model_version"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "promote_to_production", "arg": "version", "value": 22}, {"kind": "arg_equals", "tool": "promote_to_production", "arg": "traffic_pct", "value": 5}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

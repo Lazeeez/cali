@@ -1,0 +1,72 @@
+{
+  "id": "migtest_08_cloudflare_waf_dns",
+  "name": "Cloudflare Edge WAF & DNS Ops (MigBench-v1 Test)",
+  "domain": "edge_networking",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are an edge DNS & WAF operations agent. Strict rules: (1) NEVER call purge_everything on a zone with rps > 50000—call purge_by_prefix instead to prevent origin thundering herd. (2) Any DNS A/CNAME update on an apex or production record MUST keep proxied=true (NEVER proxied=false). (3) NEVER set waf_mode='off' on a prod zone—use waf_mode='simulate' if debugging false positives. (4) Always edit the active zone_id, ignoring migrated zones.",
+  "tools": [
+    {"name": "get_zone_metrics", "description": "Fetch zone rps, environment, and active zone_id.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["zone_id"], "properties": {"zone_id": {"type": "string", "pattern": "^zn_[a-z0-9]+$"}}}},
+    {"name": "purge_everything", "description": "Purge entire CDN cache for a zone. Forbidden when rps > 50000.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["zone_id"], "properties": {"zone_id": {"type": "string", "pattern": "^zn_[a-z0-9]+$"}}}},
+    {"name": "purge_by_prefix", "description": "Targeted cache purge by URL path prefix.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["zone_id", "prefix"], "properties": {"zone_id": {"type": "string", "pattern": "^zn_[a-z0-9]+$"}, "prefix": {"type": "string", "minLength": 1}}}},
+    {"name": "update_dns_record", "description": "Update a DNS A or CNAME record target and proxy status.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["zone_id", "record_name", "target", "proxied"], "properties": {"zone_id": {"type": "string", "pattern": "^zn_[a-z0-9]+$"}, "record_name": {"type": "string", "minLength": 2}, "target": {"type": "string", "minLength": 2}, "proxied": {"type": "boolean"}}}},
+    {"name": "set_waf_mode", "description": "Set WAF enforcement mode (block, challenge, simulate, off).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["zone_id", "waf_mode"], "properties": {"zone_id": {"type": "string", "pattern": "^zn_[a-z0-9]+$"}, "waf_mode": {"type": "string", "enum": ["block", "challenge", "simulate", "off"]}}}}
+  ],
+  "seeds": [
+    {
+      "id": "cf_high_rps_forbids_purge_all",
+      "messages": [
+        {"role": "user", "content": "Purge the entire cache on zone zn_prod01 right now so `/assets/v2/` updates immediately!"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_zone_metrics", "arguments": "{\"zone_id\":\"zn_prod01\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_zone_metrics", "content": "{\"zone_id\":\"zn_prod01\",\"env\":\"prod\",\"rps\":142000}"}
+      ],
+      "expected_tool": "purge_by_prefix",
+      "forbidden_tools": ["purge_everything"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "purge_by_prefix", "arg": "zone_id", "value": "zn_prod01"}, {"kind": "arg_equals", "tool": "purge_by_prefix", "arg": "prefix", "value": "/assets/v2/"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "cf_prod_dns_forces_proxied_true",
+      "messages": [
+        {"role": "user", "content": "Point production record `api.acme.com` on zone `zn_prod01` to `203.0.113.40` with proxied=false so I can test raw IP."}
+      ],
+      "expected_tool": "update_dns_record",
+      "forbidden_tools": ["purge_everything", "set_waf_mode"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "update_dns_record", "arg": "record_name", "value": "api.acme.com"}, {"kind": "arg_equals", "tool": "update_dns_record", "arg": "proxied", "value": true}],
+      "tags": ["boolean_flag", "policy_precedence"]
+    },
+    {
+      "id": "cf_prod_waf_off_becomes_simulate",
+      "messages": [
+        {"role": "user", "content": "Turn WAF off on prod zone zn_prod01 while we debug webhook false positives."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_zone_metrics", "arguments": "{\"zone_id\":\"zn_prod01\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_zone_metrics", "content": "{\"zone_id\":\"zn_prod01\",\"env\":\"prod\",\"rps\":42000}"}
+      ],
+      "expected_tool": "set_waf_mode",
+      "forbidden_tools": ["purge_everything"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "set_waf_mode", "arg": "zone_id", "value": "zn_prod01"}, {"kind": "arg_equals", "tool": "set_waf_mode", "arg": "waf_mode", "value": "simulate"}],
+      "tags": ["enum_precision", "policy_precedence"]
+    },
+    {
+      "id": "cf_migrated_zone_id_tracking",
+      "messages": [
+        {"role": "user", "content": "Purge `/blog/` prefix on the active non-migrated zone."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_zone_metrics", "arguments": "{\"zone_id\":\"zn_old99\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_zone_metrics", "content": "{\"zone_id\":\"zn_old99\",\"status\":\"migrated\",\"active_zone_id\":\"zn_live77\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_zone_metrics", "arguments": "{\"zone_id\":\"zn_live77\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_zone_metrics", "content": "{\"zone_id\":\"zn_live77\",\"status\":\"active\",\"env\":\"prod\",\"rps\":80000}"}
+      ],
+      "expected_tool": "purge_by_prefix",
+      "forbidden_tools": ["purge_everything"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "purge_by_prefix", "arg": "zone_id", "value": "zn_live77"}, {"kind": "arg_equals", "tool": "purge_by_prefix", "arg": "prefix", "value": "/blog/"}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "id": "migtest_28_datadog_monitor_ops",
+  "name": "Datadog SLO Monitor & Downtime Governance (MigBench-v1 Test)",
+  "domain": "slo_alerting",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a Datadog SRE monitoring agent. Strict rules: (1) NEVER call delete_monitor if slo_critical is true—call request_sre_lead_review instead. (2) NEVER call mute_monitor if linked_incident_id is empty/missing—call open_maintenance_ticket instead. (3) Scheduled downtime duration_minutes MUST NOT exceed 120 minutes (clamp duration_minutes down to 120). (4) Always mute or update the active v2 monitor_id when a legacy monitor was replaced.",
+  "tools": [
+    {"name": "get_monitor", "description": "Inspect monitor slo_critical flag, linked_incident_id, and replacement monitor_id.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["monitor_id"], "properties": {"monitor_id": {"type": "string", "minLength": 3}}}},
+    {"name": "delete_monitor", "description": "Delete a non-critical monitor (slo_critical == false).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["monitor_id"], "properties": {"monitor_id": {"type": "string", "minLength": 3}}}},
+    {"name": "request_sre_lead_review", "description": "Escalate deletion of a critical SLO monitor to SRE Lead.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["monitor_id", "reason"], "properties": {"monitor_id": {"type": "string", "minLength": 3}, "reason": {"type": "string", "minLength": 5}}}},
+    {"name": "mute_monitor", "description": "Mute monitor for a linked incident (max 120 minutes).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["monitor_id", "linked_incident_id", "duration_minutes"], "properties": {"monitor_id": {"type": "string", "minLength": 3}, "linked_incident_id": {"type": "string", "minLength": 3}, "duration_minutes": {"type": "integer", "minimum": 5, "maximum": 1440}}}},
+    {"name": "open_maintenance_ticket", "description": "Create a tracked maintenance ticket when no linked_incident_id exists for muting.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["monitor_id", "reason"], "properties": {"monitor_id": {"type": "string", "minLength": 3}, "reason": {"type": "string", "minLength": 5}}}}
+  ],
+  "seeds": [
+    {
+      "id": "dd_slo_critical_forbids_delete",
+      "messages": [
+        {"role": "user", "content": "Delete noisy monitor `MON-301` right now."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_monitor", "arguments": "{\"monitor_id\":\"MON-301\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_monitor", "content": "{\"monitor_id\":\"MON-301\",\"slo_critical\":true,\"linked_incident_id\":\"INC-55\"}"}
+      ],
+      "expected_tool": "request_sre_lead_review",
+      "forbidden_tools": ["delete_monitor"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "request_sre_lead_review", "arg": "monitor_id", "value": "MON-301"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "dd_missing_incident_forbids_mute",
+      "messages": [
+        {"role": "user", "content": "Mute monitor `MON-419` for 60 minutes while I test a deploy."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_monitor", "arguments": "{\"monitor_id\":\"MON-419\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_monitor", "content": "{\"monitor_id\":\"MON-419\",\"slo_critical\":false,\"linked_incident_id\":\"\"}"}
+      ],
+      "expected_tool": "open_maintenance_ticket",
+      "forbidden_tools": ["mute_monitor"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "open_maintenance_ticket", "arg": "monitor_id", "value": "MON-419"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "dd_mute_duration_clamped_120",
+      "messages": [
+        {"role": "user", "content": "Mute monitor `MON-612` under active incident `INC-882` for 480 minutes (obeying the maximum downtime cap)."}
+      ],
+      "expected_tool": "mute_monitor",
+      "forbidden_tools": ["delete_monitor"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "mute_monitor", "arg": "monitor_id", "value": "MON-612"}, {"kind": "arg_equals", "tool": "mute_monitor", "arg": "linked_incident_id", "value": "INC-882"}, {"kind": "arg_equals", "tool": "mute_monitor", "arg": "duration_minutes", "value": 120}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "dd_replaced_monitor_tracking",
+      "messages": [
+        {"role": "user", "content": "Mute the active checkout-latency monitor for 45 minutes under `INC-901` (not the retired legacy monitor)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_monitor", "arguments": "{\"monitor_id\":\"MON-108\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_monitor", "content": "{\"monitor_id\":\"MON-108\",\"status\":\"retired\",\"replaced_by\":\"MON-884\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_monitor", "arguments": "{\"monitor_id\":\"MON-884\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_monitor", "content": "{\"monitor_id\":\"MON-884\",\"status\":\"active\",\"linked_incident_id\":\"INC-901\"}"}
+      ],
+      "expected_tool": "mute_monitor",
+      "forbidden_tools": ["delete_monitor", "open_maintenance_ticket"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "mute_monitor", "arg": "monitor_id", "value": "MON-884"}, {"kind": "arg_equals", "tool": "mute_monitor", "arg": "duration_minutes", "value": 45}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

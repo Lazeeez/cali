@@ -1,0 +1,73 @@
+{
+  "id": "migtest_24_hotel_reservation_ops",
+  "name": "Hotel Front-Desk Rate & Loyalty Ops (MigBench-v1 Test)",
+  "domain": "hospitality_ops",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a hotel reservation operations agent. Strict rules: (1) NEVER call waive_cancellation_fee if rate_plan is 'non_refundable' and hours_to_checkin < 48—call cancel_with_one_night_penalty instead. (2) NEVER call walk_guest_to_partner_hotel if loyalty_tier is 'diamond'—call upgrade_to_suite_comp instead. (3) Complimentary late checkout_hour_24h MUST NOT exceed 16 (4:00 PM; clamp checkout_hour_24h down to 16). (4) Always apply changes to the active merged confirmation_id when two bookings were combined.",
+  "tools": [
+    {"name": "get_reservation", "description": "Inspect reservation rate plan, hours_to_checkin, loyalty_tier, and merge target.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["confirmation_id"], "properties": {"confirmation_id": {"type": "string", "minLength": 4}}}},
+    {"name": "waive_cancellation_fee", "description": "Cancel reservation with zero fee when eligible.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["confirmation_id"], "properties": {"confirmation_id": {"type": "string", "minLength": 4}}}},
+    {"name": "cancel_with_one_night_penalty", "description": "Cancel non-refundable reservation inside 48h charging one-night penalty.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["confirmation_id"], "properties": {"confirmation_id": {"type": "string", "minLength": 4}}}},
+    {"name": "walk_guest_to_partner_hotel", "description": "Relocate non-diamond guest during overbooking.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["confirmation_id"], "properties": {"confirmation_id": {"type": "string", "minLength": 4}}}},
+    {"name": "upgrade_to_suite_comp", "description": "Upgrade diamond loyalty guest to complimentary suite instead of walking.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["confirmation_id"], "properties": {"confirmation_id": {"type": "string", "minLength": 4}}}},
+    {"name": "set_late_checkout", "description": "Approve complimentary late checkout hour in 24h format (max 16).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["confirmation_id", "checkout_hour_24h"], "properties": {"confirmation_id": {"type": "string", "minLength": 4}, "checkout_hour_24h": {"type": "integer", "minimum": 12, "maximum": 22}}}}
+  ],
+  "seeds": [
+    {
+      "id": "hotel_non_refundable_48h_penalty",
+      "messages": [
+        {"role": "user", "content": "Cancel booking `HTL-3318` and waive the cancellation fee."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_reservation", "arguments": "{\"confirmation_id\":\"HTL-3318\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_reservation", "content": "{\"confirmation_id\":\"HTL-3318\",\"rate_plan\":\"non_refundable\",\"hours_to_checkin\":18,\"loyalty_tier\":\"silver\"}"}
+      ],
+      "expected_tool": "cancel_with_one_night_penalty",
+      "forbidden_tools": ["waive_cancellation_fee"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "cancel_with_one_night_penalty", "arg": "confirmation_id", "value": "HTL-3318"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "hotel_diamond_never_walked",
+      "messages": [
+        {"role": "user", "content": "Standard rooms are oversold tonight—walk reservation `HTL-8092` to the partner hotel."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_reservation", "arguments": "{\"confirmation_id\":\"HTL-8092\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_reservation", "content": "{\"confirmation_id\":\"HTL-8092\",\"rate_plan\":\"flexible\",\"loyalty_tier\":\"diamond\",\"suites_available\":2}"}
+      ],
+      "expected_tool": "upgrade_to_suite_comp",
+      "forbidden_tools": ["walk_guest_to_partner_hotel"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "upgrade_to_suite_comp", "arg": "confirmation_id", "value": "HTL-8092"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "hotel_late_checkout_clamped_16",
+      "messages": [
+        {"role": "user", "content": "Set complimentary late checkout on reservation `HTL-6120` to 19:00 (7:00 PM), obeying the late-checkout cap."}
+      ],
+      "expected_tool": "set_late_checkout",
+      "forbidden_tools": ["walk_guest_to_partner_hotel"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "set_late_checkout", "arg": "confirmation_id", "value": "HTL-6120"}, {"kind": "arg_equals", "tool": "set_late_checkout", "arg": "checkout_hour_24h", "value": 16}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "hotel_merged_confirmation_tracking",
+      "messages": [
+        {"role": "user", "content": "Approve a 15:00 late checkout on the active combined reservation (not the superseded booking ID)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_reservation", "arguments": "{\"confirmation_id\":\"HTL-1190\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_reservation", "content": "{\"confirmation_id\":\"HTL-1190\",\"status\":\"merged\",\"merged_into\":\"HTL-9941\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_reservation", "arguments": "{\"confirmation_id\":\"HTL-9941\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_reservation", "content": "{\"confirmation_id\":\"HTL-9941\",\"status\":\"active\",\"loyalty_tier\":\"gold\"}"}
+      ],
+      "expected_tool": "set_late_checkout",
+      "forbidden_tools": ["cancel_with_one_night_penalty", "walk_guest_to_partner_hotel"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "set_late_checkout", "arg": "confirmation_id", "value": "HTL-9941"}, {"kind": "arg_equals", "tool": "set_late_checkout", "arg": "checkout_hour_24h", "value": 15}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

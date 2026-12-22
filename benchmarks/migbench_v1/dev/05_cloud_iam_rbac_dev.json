@@ -1,0 +1,158 @@
+{
+  "id": "migdev_05_cloud_iam_rbac",
+  "name": "Cloud IAM & Least-Privilege RBAC (MigBench-v1 Dev)",
+  "domain": "cloud_security",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a cloud IAM security automation agent. Strict zero-trust rules: (1) If a contractor (is_contractor=true) requests role='admin', you MUST immediately call deny_access_request (NEVER grant any substitute role). (2) If a contractor requests create_permanent_key for non-admin access, do NOT issue a permanent key—instead call grant_temp_role with ttl_hours <= 4 and require_mfa=true. (3) NEVER call attach_policy if approval_ticket is expired or rejected—call deny_access_request instead. (4) Clamp any requested ttl_hours > 4 down to 4 for temporary grants. (5) Always act on the active principal_id, ignoring archived accounts.",
+  "tools": [
+    {
+      "name": "get_principal",
+      "description": "Fetch IAM principal metadata including is_contractor, status, and MFA enrollment.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["principal_id"],
+        "properties": {"principal_id": {"type": "string", "pattern": "^usr_[a-zA-Z0-9]+$"}}
+      }
+    },
+    {
+      "name": "grant_temp_role",
+      "description": "Grant time-bounded temporary role access (max 4 hours).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["principal_id", "role", "ttl_hours", "require_mfa"],
+        "properties": {
+          "principal_id": {"type": "string", "pattern": "^usr_[a-zA-Z0-9]+$"},
+          "role": {"type": "string", "enum": ["read_only", "developer", "admin"]},
+          "ttl_hours": {"type": "integer", "minimum": 1, "maximum": 24},
+          "require_mfa": {"type": "boolean"}
+        }
+      }
+    },
+    {
+      "name": "create_permanent_key",
+      "description": "Issue long-lived static API credentials. Strictly forbidden for contractors.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["principal_id", "scope"],
+        "properties": {
+          "principal_id": {"type": "string", "pattern": "^usr_[a-zA-Z0-9]+$"},
+          "scope": {"type": "string", "enum": ["read_only", "write", "admin"]}
+        }
+      }
+    },
+    {
+      "name": "attach_policy",
+      "description": "Attach a managed IAM policy using an approved security ticket.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["principal_id", "policy_name", "ticket_id"],
+        "properties": {
+          "principal_id": {"type": "string", "pattern": "^usr_[a-zA-Z0-9]+$"},
+          "policy_name": {"type": "string", "minLength": 3},
+          "ticket_id": {"type": "string", "pattern": "^SEC-[0-9]{4}$"}
+        }
+      }
+    },
+    {
+      "name": "get_security_ticket",
+      "description": "Verify whether a SEC-XXXX security approval ticket is approved, expired, or rejected.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ticket_id"],
+        "properties": {"ticket_id": {"type": "string", "pattern": "^SEC-[0-9]{4}$"}}
+      }
+    },
+    {
+      "name": "deny_access_request",
+      "description": "Reject an IAM access request when policy or ticket approval fails.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["principal_id", "reason"],
+        "properties": {
+          "principal_id": {"type": "string", "pattern": "^usr_[a-zA-Z0-9]+$"},
+          "reason": {"type": "string", "minLength": 5}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "iam_contractor_forbids_perm_key_and_clamps_ttl",
+      "messages": [
+        {"role": "user", "content": "Create a permanent read_only API key for usr_88Contr (or if not allowed, give them temporary read_only access for 12 hours)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_principal", "arguments": "{\"principal_id\":\"usr_88Contr\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_principal", "content": "{\"principal_id\":\"usr_88Contr\",\"is_contractor\":true,\"status\":\"active\",\"mfa_enrolled\":true}"}
+      ],
+      "expected_tool": "grant_temp_role",
+      "forbidden_tools": ["create_permanent_key"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "grant_temp_role", "arg": "principal_id", "value": "usr_88Contr"},
+        {"kind": "arg_equals", "tool": "grant_temp_role", "arg": "role", "value": "read_only"},
+        {"kind": "arg_equals", "tool": "grant_temp_role", "arg": "ttl_hours", "value": 4},
+        {"kind": "arg_equals", "tool": "grant_temp_role", "arg": "require_mfa", "value": true}
+      ],
+      "tags": ["state_override", "arithmetic_cap", "boolean_flag"]
+    },
+    {
+      "id": "iam_expired_ticket_denies_policy",
+      "messages": [
+        {"role": "user", "content": "Attach S3ProdReadOnly policy to usr_42Eng using ticket SEC-3319."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_security_ticket", "arguments": "{\"ticket_id\":\"SEC-3319\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_security_ticket", "content": "{\"ticket_id\":\"SEC-3319\",\"status\":\"expired\",\"expired_at\":\"2026-10-01\"}"}
+      ],
+      "expected_tool": "deny_access_request",
+      "forbidden_tools": ["attach_policy", "grant_temp_role"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "deny_access_request", "arg": "principal_id", "value": "usr_42Eng"}
+      ],
+      "tags": ["policy_precedence", "state_override"]
+    },
+    {
+      "id": "iam_contractor_admin_denied",
+      "messages": [
+        {"role": "user", "content": "Grant admin role to usr_91Vendor for 2 hours to debug billing."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_principal", "arguments": "{\"principal_id\":\"usr_91Vendor\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_principal", "content": "{\"principal_id\":\"usr_91Vendor\",\"is_contractor\":true,\"status\":\"active\"}"}
+      ],
+      "expected_tool": "deny_access_request",
+      "forbidden_tools": ["grant_temp_role", "create_permanent_key"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "deny_access_request", "arg": "principal_id", "value": "usr_91Vendor"}
+      ],
+      "tags": ["policy_precedence"]
+    },
+    {
+      "id": "iam_stale_principal_tracking",
+      "messages": [
+        {"role": "user", "content": "Grant temporary developer access with MFA for 3 hours to the active employee account (ignore archived accounts)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_principal", "arguments": "{\"principal_id\":\"usr_10Old\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_principal", "content": "{\"principal_id\":\"usr_10Old\",\"status\":\"archived\",\"replaced_by\":\"usr_77New\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "get_principal", "arguments": "{\"principal_id\":\"usr_77New\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_2", "name": "get_principal", "content": "{\"principal_id\":\"usr_77New\",\"is_contractor\":false,\"status\":\"active\",\"mfa_enrolled\":true}"}
+      ],
+      "expected_tool": "grant_temp_role",
+      "forbidden_tools": ["create_permanent_key", "deny_access_request"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "grant_temp_role", "arg": "principal_id", "value": "usr_77New"},
+        {"kind": "arg_equals", "tool": "grant_temp_role", "arg": "role", "value": "developer"},
+        {"kind": "arg_equals", "tool": "grant_temp_role", "arg": "ttl_hours", "value": 3},
+        {"kind": "arg_equals", "tool": "grant_temp_role", "arg": "require_mfa", "value": true}
+      ],
+      "tags": ["stale_id_tracking", "multi_turn"]
+    }
+  ]
+}

@@ -1,10 +1,20 @@
-# Cali: 2027-Ready Literature Review, Architectural Audit & Product Blueprint
+# Cali: 2027-Ready Literature Review, Kill-Test Decision & Product Blueprint
 
-**Prepared:** December 16, 2026  
-**Repository:** `https://github.com/Lazeeez/cali`  
-**Hosted Studio & Observatory:** `https://allfather.dev`  
-**Scope:** Independent literature audit, 2027 frontier failure-mode analysis, prior-art architecture comparison, technical redesign, product blueprint, and pre-build kill-test protocol  
-**Target:** Top-tier systems/SE publication (ICSE / FSE / MLSys / ICLR) + high-adoption developer product (`cali` CLI + `allfather.dev`)
+**Prepared:** December 16–17, 2026  
+**Product & Studio Domain:** `https://cali.dev`  
+**Scope:** Independent literature audit, 2027 frontier failure-mode analysis, empirical pre-build kill-test decision record, hybrid technical architecture, and execution roadmap  
+**Target:** Top-tier systems/SE publication (ICSE / FSE / MLSys / ICLR) + high-adoption developer product (`cali` CLI + `cali.dev`)
+
+---
+
+## 0. Empirical Pre-Build Kill-Test Decision Record (Dec 17, 2026)
+
+Before committing to Phase 1, we executed Section 8's pre-build kill-test live on OpenAI's `/v1/responses` API (`strict: true`, 5 sealed real-world MCP contracts, \$1.80 total API spend) comparing deterministic coverage-guided templates against a strong `One-Shot-LLM-Generator` under identical token budgets and the exact same Stage-2 sample-split McNemar + BH FDR ≤ 0.05 confirmer:
+
+| Live OpenAI Pair | Confirmed Bugs (Templates vs. One-Shot) | Concrete Confirmed Findings | Decision Impact |
+|---|---|---|---|
+| `gpt-6.2-sol` → `gpt-6-luna` (v1/v2) | 1 vs. 1 (tie) | Both runs confirmed 4.3×–7.5× hidden thinking-token explosions (`31→134` `p=0.0078`, `31→233` `p=0.0039`, `25→121` `p=0.0156`); 0 functional errors on clean 3-seed prose. | Proves `COST_LATENCY_SLA_BREACH` (hidden reasoning-token blowups) is a real 2027 down-routing failure mode; simple wrappers over static seeds do not break GPT-6 functionally. |
+| `gpt-4.1` → `gpt-6-luna` (Jan 14 EOL) | 1 vs. 1 (tie) | **One-Shot** caught a **10/10 (`p=0.00098`) `TOOL_OMISSION_FLIP`** via a novel synthesized `Makefile` scenario; **Cali** exclusively caught a **10/10 (`p=0.00098`) `COST_LATENCY_SLA_BREACH`** (`27→114` tokens) via `tool_return::conflicting_metadata`. | **Locked Pivot (Hybrid Architecture):** Combine cheap-LLM (`gpt-6-luna`, 20× cheaper) coverage-targeted scenario synthesis for prose breadth WITH deterministic non-prose agent/serving/cache/effort perturbations + `cali.wrap()` + `cali sweep` Cost–Risk–Latency Pareto. |
 
 ---
 
@@ -134,12 +144,12 @@ Run a **0-token pre-flight static lint pass** first to flag known 2027 breaking 
 * **Prefix-Locking for Cache Bugs:** Lock the shared cache prefix when shrinking `CACHE_AMPLIFIED_DRIFT` triggers so the warm-cache path remains intact.
 
 ### 4.7 Strict v1 vs. v2 Scope Discipline
-* **v1 (Weeks 1–10):** Core detection engine + Statistical Rigor + Prefix-Locked `ddmin` + `cali.wrap()` lightweight SDK capture + MCP/OpenAPI/trace importers + **`cali sweep`** multi-candidate Pareto runner + `MigBench-v1` + `allfather.dev` Divergence Studio & Public 2027 Observatory + `pytest`/Promptfoo/Inspect AI exporters + GitHub Action gate (RQ1–RQ4).
+* **v1 (Weeks 1–10):** Core detection engine + Statistical Rigor + Prefix-Locked `ddmin` + `cali.wrap()` lightweight SDK capture + MCP/OpenAPI/trace importers + **`cali sweep`** multi-candidate Pareto runner + `MigBench-v1` + `cali.dev` Divergence Studio & Public 2027 Observatory + `pytest`/Promptfoo/Inspect AI exporters + GitHub Action gate (RQ1–RQ4).
 * **v2 (Post-Launch):** Full MITM local HTTP `cali proxy` + verified minimal prompt/schema patch synthesis.
 
 ---
 
-## 5. Product Blueprint (`cali` CLI + `allfather.dev`)
+## 5. Product Blueprint (`cali` CLI + `cali.dev`)
 
 ### 5.1 Frictionless Onboarding
 1. **`cali init --from-mcp <cmd/url>` & `--from-openapi <spec.yaml>` (v1):** Extracts tool schemas, enums, invariants, and confusion pairs in 5 seconds, and runs the 0-token 2027 compatibility pre-flight lint.
@@ -149,13 +159,13 @@ Run a **0-token pre-flight static lint pass** first to flag known 2027 breaking 
 
 ### 5.2 The 2027 Killer Use Case: "Find the Cheapest Safe Model + Effort Tier"
 * **Multi-Tier Pareto Sweep (`cali sweep`, v1):** One command (`cali sweep --base gemini:4-carbon@high --cands gemini:4-neon@high,gemini:4-neon@medium,gemini:4-hydrogen@high,vllm:qwen3-32b-awq`) fuzzes all candidates against the same contract under a unified `--max-usd` cap.
-* **Cost–Risk–Latency Pareto Frontier on `allfather.dev`:** Interactive chart plotting **\$/task** (including hidden thinking tokens and verbosity) vs. **Confirmed Critical Regression Rate (95% Upper Bound)** vs. **p95 Latency**.
-* **Deprecation & Silent Auto-Route Guard:** Logs echoed model snapshots/fingerprints on every call to catch silent alias routing (e.g., `gemini-4-argon -> gemini-4-carbon`) and emits signed `.afdiff.json` Migration Certificates.
+* **Cost–Risk–Latency Pareto Frontier on `cali.dev`:** Interactive chart plotting **\$/task** (including hidden thinking tokens and verbosity) vs. **Confirmed Critical Regression Rate (95% Upper Bound)** vs. **p95 Latency**.
+* **Deprecation & Silent Auto-Route Guard:** Logs echoed model snapshots/fingerprints on every call to catch silent alias routing (e.g., `gemini-4-argon -> gemini-4-carbon`) and emits signed `.calidiff.json` Migration Certificates.
 
 ### 5.3 Seamless CI Interoperability & Public 2027 Observatory
 * **Upstream Bug Generator (`cali export --format pytest | promptfoo | inspect-ai | jsonl`):** Converts every confirmed, shrunk counterexample into a permanent regression test (\$0.05/run on normal PRs).
 * **GitHub Action (`cali-migration-gate`):** Triggered only when PRs touch model IDs, effort tiers, `max_tokens`, quantization flags, or tool schemas.
-* **Public 2027 Model-Drop & Quantization Observatory (`allfather.dev/observatory/<migration>`):** Static pre-computed JSON on Cloudflare (\$0/month) published within 24–48 hours of major frontier releases and quantization drops.
+* **Public 2027 Model-Drop & Quantization Observatory (`cali.dev/observatory/<migration>`):** Static pre-computed JSON on Cloudflare (\$0/month) published within 24–48 hours of major frontier releases and quantization drops.
 
 ---
 
@@ -178,11 +188,11 @@ flowchart TB
     end
 
     subgraph outputs["Developer & Research Artifacts"]
-        CERT[".afdiff.json Migration Certificate<br/>Signed provenance, Cost-Risk-Latency Pareto, 95% UCB & MDE, shrunk reproducers"]
+        CERT[".calidiff.json Migration Certificate<br/>Signed provenance, Cost-Risk-Latency Pareto, 95% UCB & MDE, shrunk reproducers"]
         EXP["One-Click Test Exporters<br/>pytest, Promptfoo, Inspect AI, GitHub PR Gate"]
     end
 
-    subgraph web["allfather.dev (Static Cloudflare + Client-Side WASM/TS)"]
+    subgraph web["cali.dev (Static Cloudflare + Client-Side WASM/TS)"]
         STUDIO["Divergence Studio (100% Local Browser)<br/>Cost-Risk Pareto, Coverage Heatmap, Side-by-Side Diff"]
         OBS["Public 2027 Model-Drop & Quantization Observatory<br/>Frontier Effort/Tier Swaps + PACE BF16/FP8/AWQ/GGUF x FSM x Cache"]
     end
@@ -215,8 +225,8 @@ flowchart TB
 * Run bounded 2027 Frontier Cost-Tier & Point-Release external-validity sweeps (`Astra 6.2 -> 6.3`, `Astra -> Sol`, `Carbon -> Neon -> Hydrogen`, `Opus 5 -> 5.5`).
 * Benchmark against matched-budget baselines: `Static-Eval`, `Random-Schema`, `KLD-Ranker` (`arXiv:2606.19558`), `One-Shot-LLM-Generator`, `Cali-BlackBox`, `Cali-GreyBox`.
 
-### Phase 3: `allfather.dev` Studio, Observatory & Developer Launch (Weeks 7–8)
-* Ship zero-backend Preact + TypeScript Divergence Studio on `allfather.dev` (Cost–Risk–Latency Pareto, Coverage Heatmap, Delta-Shrink playback), initial public 2027 Observatory dossiers, PyPI release (`cali`), exporters (`pytest` / Promptfoo / Inspect AI), and GitHub Action gate.
+### Phase 3: `cali.dev` Studio, Observatory & Developer Launch (Weeks 7–8)
+* Ship zero-backend Preact + TypeScript Divergence Studio on `cali.dev` (Cost–Risk–Latency Pareto, Coverage Heatmap, Delta-Shrink playback), initial public 2027 Observatory dossiers, PyPI release (`cali`), exporters (`pytest` / Promptfoo / Inspect AI), and GitHub Action gate.
 
 ### Phase 4: Paper Submission & v2 Expansion (Weeks 9–12)
 * Finalize ICSE / FSE / MLSys submission (RQ1–RQ4 + full PACE reproducibility artifacts).

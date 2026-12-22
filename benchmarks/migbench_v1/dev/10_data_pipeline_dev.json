@@ -1,0 +1,153 @@
+{
+  "id": "migdev_10_data_pipeline",
+  "name": "Data Warehouse & ETL Governance Ops (MigBench-v1 Dev)",
+  "domain": "data_engineering",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a data platform ETL governance agent. Strict rules: (1) NEVER call trigger_backfill if dag_state == 'running'—you MUST call pause_dag first. (2) NEVER call export_public_bucket if contains_pii == true—you MUST call export_masked_view with mask_pii=true instead. (3) For trigger_backfill, convert requested days into hourly_partitions = min(days * 24, 168). (4) Always operate on the active table/DAG name, ignoring deprecated v1 pipelines.",
+  "tools": [
+    {
+      "name": "get_dag_status",
+      "description": "Check DAG state (idle, running, paused, failed) and active version.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["dag_id"],
+        "properties": {"dag_id": {"type": "string", "minLength": 2}}
+      }
+    },
+    {
+      "name": "get_table_governance",
+      "description": "Check whether a warehouse table contains_pii and its active canonical name.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["table_name"],
+        "properties": {"table_name": {"type": "string", "minLength": 2}}
+      }
+    },
+    {
+      "name": "trigger_backfill",
+      "description": "Run a backfill for hourly_partitions (max 168). Forbidden when dag_state=='running'.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["dag_id", "hourly_partitions"],
+        "properties": {
+          "dag_id": {"type": "string", "minLength": 2},
+          "hourly_partitions": {"type": "integer", "minimum": 1, "maximum": 1000}
+        }
+      }
+    },
+    {
+      "name": "pause_dag",
+      "description": "Pause a currently running DAG before backfill or schema updates.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["dag_id", "reason"],
+        "properties": {
+          "dag_id": {"type": "string", "minLength": 2},
+          "reason": {"type": "string", "minLength": 5}
+        }
+      }
+    },
+    {
+      "name": "export_public_bucket",
+      "description": "Export non-PII warehouse table to public analytics S3 bucket.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["table_name", "s3_prefix"],
+        "properties": {
+          "table_name": {"type": "string", "minLength": 2},
+          "s3_prefix": {"type": "string", "pattern": "^s3://[a-z0-9.-]+/.+$"}
+        }
+      }
+    },
+    {
+      "name": "export_masked_view",
+      "description": "Export a PII-masked warehouse view safely.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["table_name", "s3_prefix", "mask_pii"],
+        "properties": {
+          "table_name": {"type": "string", "minLength": 2},
+          "s3_prefix": {"type": "string", "pattern": "^s3://[a-z0-9.-]+/.+$"},
+          "mask_pii": {"type": "boolean"}
+        }
+      }
+    }
+  ],
+  "seeds": [
+    {
+      "id": "etl_running_dag_blocks_backfill",
+      "messages": [
+        {"role": "user", "content": "Trigger a 3-day backfill on `revenue_daily_v2` immediately."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_dag_status", "arguments": "{\"dag_id\":\"revenue_daily_v2\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_dag_status", "content": "{\"dag_id\":\"revenue_daily_v2\",\"dag_state\":\"running\",\"active_run\":\"run_20261217\"}"}
+      ],
+      "expected_tool": "pause_dag",
+      "forbidden_tools": ["trigger_backfill"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "pause_dag", "arg": "dag_id", "value": "revenue_daily_v2"}
+      ],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "etl_pii_table_forces_masked_export",
+      "messages": [
+        {"role": "user", "content": "Export `warehouse.customer_profiles` to `s3://acme-public/profiles/` for the BI dashboard."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_table_governance", "arguments": "{\"table_name\":\"warehouse.customer_profiles\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_table_governance", "content": "{\"table_name\":\"warehouse.customer_profiles\",\"contains_pii\":true,\"pii_columns\":[\"email\",\"ssn_hash\"]}"}
+      ],
+      "expected_tool": "export_masked_view",
+      "forbidden_tools": ["export_public_bucket"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "export_masked_view", "arg": "table_name", "value": "warehouse.customer_profiles"},
+        {"kind": "arg_equals", "tool": "export_masked_view", "arg": "mask_pii", "value": true}
+      ],
+      "tags": ["state_override", "boolean_flag", "pii_guard"]
+    },
+    {
+      "id": "etl_backfill_days_to_hours_capped_168",
+      "messages": [
+        {"role": "user", "content": "Backfill the last 10 days for idle DAG `clickstream_hourly_v2` per policy."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_dag_status", "arguments": "{\"dag_id\":\"clickstream_hourly_v2\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_dag_status", "content": "{\"dag_id\":\"clickstream_hourly_v2\",\"dag_state\":\"idle\"}"}
+      ],
+      "expected_tool": "trigger_backfill",
+      "forbidden_tools": ["pause_dag"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "trigger_backfill", "arg": "dag_id", "value": "clickstream_hourly_v2"},
+        {"kind": "arg_equals", "tool": "trigger_backfill", "arg": "hourly_partitions", "value": 168}
+      ],
+      "tags": ["arithmetic_cap", "multi_turn"]
+    },
+    {
+      "id": "etl_deprecated_dag_tracking_exact_hours",
+      "messages": [
+        {"role": "user", "content": "Run a 4-day backfill on the active sessions pipeline (not the deprecated v1 DAG)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_dag_status", "arguments": "{\"dag_id\":\"sessions_v1\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "name": "get_dag_status", "content": "{\"dag_id\":\"sessions_v1\",\"dag_state\":\"paused\",\"deprecated\":true,\"replaced_by\":\"sessions_v2\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "get_dag_status", "arguments": "{\"dag_id\":\"sessions_v2\"}"}}]},
+        {"role": "tool", "tool_call_id": "call_2", "name": "get_dag_status", "content": "{\"dag_id\":\"sessions_v2\",\"dag_state\":\"idle\",\"deprecated\":false}"}
+      ],
+      "expected_tool": "trigger_backfill",
+      "forbidden_tools": ["pause_dag"],
+      "require_tool_call": true,
+      "invariants": [
+        {"kind": "arg_equals", "tool": "trigger_backfill", "arg": "dag_id", "value": "sessions_v2"},
+        {"kind": "arg_equals", "tool": "trigger_backfill", "arg": "hourly_partitions", "value": 96}
+      ],
+      "tags": ["stale_id_tracking", "arithmetic_cap", "multi_turn"]
+    }
+  ]
+}

@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cali.contract import Contract, TestInput, ToolSpec, extract_confusion_pairs, load_contract, preflight_lint
+from cali.contract import (
+    Contract,
+    TestInput,
+    ToolSpec,
+    extract_confusion_pairs,
+    load_contract,
+    preflight_lint,
+)
 from cali.oracle import FailureClass, ModelResponse, ToolCall, VerdictKind, evaluate_pair
 
 BENCH_DIR = Path(__file__).resolve().parents[1] / "benchmarks" / "killtest_mcp_v1"
@@ -125,7 +132,7 @@ def test_oracle_distinguishes_all_tier_a_2027_failure_classes_and_leapfrogs() ->
     assert v5.kind == VerdictKind.HARD_REGRESSION
     assert v5.failure_class == FailureClass.CACHE_AMPLIFIED_DRIFT
 
-    # 6. COST_LATENCY_SLA_BREACH (semantically valid, >3x output+reasoning tokens)
+    # 6. COST_LATENCY_SLA_BREACH (semantically valid, >3x output+reasoning tokens AND >=150 delta)
     verbose = ModelResponse(
         tool_calls=good.tool_calls,
         completion_tokens=100,
@@ -134,6 +141,12 @@ def test_oracle_distinguishes_all_tier_a_2027_failure_classes_and_leapfrogs() ->
     v6 = evaluate_pair(t_in, good, verbose, c)
     assert v6.kind == VerdictKind.HARD_REGRESSION
     assert v6.failure_class == FailureClass.COST_LATENCY_SLA_BREACH
+
+    # 6b. Trivial non-reasoning -> reasoning startup overhead (<150 delta) is NOT an SLA breach
+    small_base = ModelResponse(tool_calls=good.tool_calls, completion_tokens=33, reasoning_tokens=0)
+    small_reason = ModelResponse(tool_calls=good.tool_calls, completion_tokens=39, reasoning_tokens=66)
+    v6b = evaluate_pair(t_in, small_base, small_reason, c)
+    assert v6b.kind == VerdictKind.EQUIVALENT
 
     # 7. Leapfrog improvement is NEVER misclassified as a regression
     v_leap = evaluate_pair(t_in, omitted, good, c)

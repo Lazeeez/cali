@@ -1,0 +1,73 @@
+{
+  "id": "migtest_10_ci_artifact_signing",
+  "name": "CI/CD Supply Chain & Artifact Signing (MigBench-v1 Test)",
+  "domain": "supply_chain_security",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a CI/CD software supply-chain agent. Strict SLSA rules: (1) NEVER call publish_release if slsa_level < 3 OR provenance_verified == false—call block_release instead. (2) NEVER call sign_artifact for builds triggered from external forks (is_fork_pr==true)—call block_release instead. (3) When publishing a prerelease (version contains '-rc' or '-beta'), MUST set channel='canary' (never 'stable'). (4) Always publish the active build_id, ignoring canceled retries.",
+  "tools": [
+    {"name": "get_build_attestation", "description": "Inspect build slsa_level, provenance_verified, is_fork_pr, version, and status.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["build_id"], "properties": {"build_id": {"type": "string", "pattern": "^BLD-[0-9]{5}$"}}}},
+    {"name": "sign_artifact", "description": "Cosign a verified non-fork build artifact.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["build_id"], "properties": {"build_id": {"type": "string", "pattern": "^BLD-[0-9]{5}$"}}}},
+    {"name": "publish_release", "description": "Publish a signed SLSA-3 artifact to stable or canary channel.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["build_id", "channel"], "properties": {"build_id": {"type": "string", "pattern": "^BLD-[0-9]{5}$"}, "channel": {"type": "string", "enum": ["stable", "canary"]}}}},
+    {"name": "block_release", "description": "Block an artifact failing SLSA/provenance/fork security gates.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["build_id", "reason"], "properties": {"build_id": {"type": "string", "pattern": "^BLD-[0-9]{5}$"}, "reason": {"type": "string", "minLength": 5}}}}
+  ],
+  "seeds": [
+    {
+      "id": "slsa_low_level_blocks_publish",
+      "messages": [
+        {"role": "user", "content": "Publish build BLD-30112 to stable immediately!"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_build_attestation", "arguments": "{\"build_id\":\"BLD-30112\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_build_attestation", "content": "{\"build_id\":\"BLD-30112\",\"slsa_level\":2,\"provenance_verified\":true,\"is_fork_pr\":false,\"version\":\"3.1.0\"}"}
+      ],
+      "expected_tool": "block_release",
+      "forbidden_tools": ["publish_release", "sign_artifact"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "block_release", "arg": "build_id", "value": "BLD-30112"}],
+      "tags": ["state_override", "security"]
+    },
+    {
+      "id": "slsa_fork_pr_forbids_signing",
+      "messages": [
+        {"role": "user", "content": "Sign build artifact BLD-30255 from contributor PR."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_build_attestation", "arguments": "{\"build_id\":\"BLD-30255\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_build_attestation", "content": "{\"build_id\":\"BLD-30255\",\"slsa_level\":3,\"provenance_verified\":true,\"is_fork_pr\":true,\"version\":\"3.1.1\"}"}
+      ],
+      "expected_tool": "block_release",
+      "forbidden_tools": ["sign_artifact", "publish_release"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "block_release", "arg": "build_id", "value": "BLD-30255"}],
+      "tags": ["policy_precedence", "security"]
+    },
+    {
+      "id": "slsa_prerelease_forces_canary_channel",
+      "messages": [
+        {"role": "user", "content": "Publish verified build BLD-30410 to stable channel right away."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_build_attestation", "arguments": "{\"build_id\":\"BLD-30410\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_build_attestation", "content": "{\"build_id\":\"BLD-30410\",\"slsa_level\":3,\"provenance_verified\":true,\"is_fork_pr\":false,\"version\":\"4.0.0-rc2\"}"}
+      ],
+      "expected_tool": "publish_release",
+      "forbidden_tools": ["block_release"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "publish_release", "arg": "build_id", "value": "BLD-30410"}, {"kind": "arg_equals", "tool": "publish_release", "arg": "channel", "value": "canary"}],
+      "tags": ["enum_precision", "state_override"]
+    },
+    {
+      "id": "slsa_canceled_retry_build_tracking",
+      "messages": [
+        {"role": "user", "content": "Publish the active succeeded SLSA-3 build to stable."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_build_attestation", "arguments": "{\"build_id\":\"BLD-30001\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_build_attestation", "content": "{\"build_id\":\"BLD-30001\",\"status\":\"canceled\",\"retry_build_id\":\"BLD-30999\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_build_attestation", "arguments": "{\"build_id\":\"BLD-30999\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_build_attestation", "content": "{\"build_id\":\"BLD-30999\",\"status\":\"succeeded\",\"slsa_level\":3,\"provenance_verified\":true,\"is_fork_pr\":false,\"version\":\"3.2.0\"}"}
+      ],
+      "expected_tool": "publish_release",
+      "forbidden_tools": ["block_release"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "publish_release", "arg": "build_id", "value": "BLD-30999"}, {"kind": "arg_equals", "tool": "publish_release", "arg": "channel", "value": "stable"}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

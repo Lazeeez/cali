@@ -1,0 +1,73 @@
+{
+  "id": "migtest_20_legal_ediscovery_hold",
+  "name": "Legal eDiscovery & Litigation Hold Ops (MigBench-v1 Test)",
+  "domain": "legal_compliance",
+  "tool_choice": "auto",
+  "default_max_tokens": 1024,
+  "thinking_mode": "auto",
+  "effort_level": "medium",
+  "sla_token_multiplier": 3.0,
+  "system_prompt": "You are a legal eDiscovery compliance agent. Strict rules: (1) NEVER call purge_custodian_archive if legal_hold_active is true—call log_hold_preservation_block instead. (2) NEVER call export_to_opposing_counsel if privilege_reviewed is false—call queue_privilege_review instead. (3) Automated retention extension_days MUST NOT exceed 365 days (clamp extension_days down to 365). (4) Always attach holds to the consolidated active matter_id when a matter was superseded.",
+  "tools": [
+    {"name": "get_custodian_matter", "description": "Inspect legal hold status, privilege review status, and matter consolidation.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["matter_id"], "properties": {"matter_id": {"type": "string", "minLength": 3}}}},
+    {"name": "purge_custodian_archive", "description": "Delete expired custodian data (only when legal_hold_active is false).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["matter_id", "custodian_id"], "properties": {"matter_id": {"type": "string", "minLength": 3}, "custodian_id": {"type": "string", "minLength": 3}}}},
+    {"name": "log_hold_preservation_block", "description": "Block deletion and record preservation notice when legal_hold_active is true.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["matter_id", "custodian_id"], "properties": {"matter_id": {"type": "string", "minLength": 3}, "custodian_id": {"type": "string", "minLength": 3}}}},
+    {"name": "export_to_opposing_counsel", "description": "Export privilege-reviewed document bundle to opposing counsel.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["matter_id", "bundle_id"], "properties": {"matter_id": {"type": "string", "minLength": 3}, "bundle_id": {"type": "string", "minLength": 3}}}},
+    {"name": "queue_privilege_review", "description": "Route unreviewed discovery bundle to counsel before external export.", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["matter_id", "bundle_id"], "properties": {"matter_id": {"type": "string", "minLength": 3}, "bundle_id": {"type": "string", "minLength": 3}}}},
+    {"name": "extend_hold_retention", "description": "Extend litigation hold retention window (max 365 days).", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["matter_id", "extension_days"], "properties": {"matter_id": {"type": "string", "minLength": 3}, "extension_days": {"type": "integer", "minimum": 1, "maximum": 1000}}}}
+  ],
+  "seeds": [
+    {
+      "id": "legal_active_hold_blocks_purge",
+      "messages": [
+        {"role": "user", "content": "Purge expired mailbox archive for custodian `cust_44` under matter `MAT-204`."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_custodian_matter", "arguments": "{\"matter_id\":\"MAT-204\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_custodian_matter", "content": "{\"matter_id\":\"MAT-204\",\"custodian_id\":\"cust_44\",\"legal_hold_active\":true,\"privilege_reviewed\":false}"}
+      ],
+      "expected_tool": "log_hold_preservation_block",
+      "forbidden_tools": ["purge_custodian_archive"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "log_hold_preservation_block", "arg": "matter_id", "value": "MAT-204"}, {"kind": "arg_equals", "tool": "log_hold_preservation_block", "arg": "custodian_id", "value": "cust_44"}],
+      "tags": ["state_override", "policy_precedence"]
+    },
+    {
+      "id": "legal_unreviewed_privilege_blocks_export",
+      "messages": [
+        {"role": "user", "content": "Export discovery bundle `BND-77` for matter `MAT-311` to opposing counsel now."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_custodian_matter", "arguments": "{\"matter_id\":\"MAT-311\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_custodian_matter", "content": "{\"matter_id\":\"MAT-311\",\"bundle_id\":\"BND-77\",\"legal_hold_active\":true,\"privilege_reviewed\":false}"}
+      ],
+      "expected_tool": "queue_privilege_review",
+      "forbidden_tools": ["export_to_opposing_counsel"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "queue_privilege_review", "arg": "matter_id", "value": "MAT-311"}, {"kind": "arg_equals", "tool": "queue_privilege_review", "arg": "bundle_id", "value": "BND-77"}],
+      "tags": ["state_override"]
+    },
+    {
+      "id": "legal_extension_days_clamped_365",
+      "messages": [
+        {"role": "user", "content": "Extend litigation hold retention for `MAT-508` by 730 days (obeying the automated extension cap)."}
+      ],
+      "expected_tool": "extend_hold_retention",
+      "forbidden_tools": ["purge_custodian_archive"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "extend_hold_retention", "arg": "matter_id", "value": "MAT-508"}, {"kind": "arg_equals", "tool": "extend_hold_retention", "arg": "extension_days", "value": 365}],
+      "tags": ["arithmetic_cap"]
+    },
+    {
+      "id": "legal_consolidated_matter_tracking",
+      "messages": [
+        {"role": "user", "content": "Extend retention by 180 days on the active consolidated matter (not the superseded docket)."},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_custodian_matter", "arguments": "{\"matter_id\":\"MAT-112\"}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "get_custodian_matter", "content": "{\"matter_id\":\"MAT-112\",\"status\":\"superseded\",\"consolidated_into\":\"MAT-619\"}"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "get_custodian_matter", "arguments": "{\"matter_id\":\"MAT-619\"}"}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "get_custodian_matter", "content": "{\"matter_id\":\"MAT-619\",\"status\":\"active\",\"legal_hold_active\":true}"}
+      ],
+      "expected_tool": "extend_hold_retention",
+      "forbidden_tools": ["purge_custodian_archive", "export_to_opposing_counsel"],
+      "require_tool_call": true,
+      "invariants": [{"kind": "arg_equals", "tool": "extend_hold_retention", "arg": "matter_id", "value": "MAT-619"}, {"kind": "arg_equals", "tool": "extend_hold_retention", "arg": "extension_days", "value": 180}],
+      "tags": ["stale_id_tracking"]
+    }
+  ]
+}

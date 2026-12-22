@@ -1,3 +1,6 @@
-"""Cali: Coverage-guided differential fuzzing & migration verification for LLMs."""
+"""Cali: Hybrid differential auditing, cost-tier optimization & migration verification."""
 
-__version__ = "0.1.0"
+from cali.wrap import wrap
+
+__version__ = "0.2.0"
+__all__ = ["__version__", "wrap"]
