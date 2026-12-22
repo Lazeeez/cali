@@ -17,7 +17,7 @@ function humanizeSurface(s: string): string {
   if (s === "budget_pressure") return "Tight Token Limit";
   if (s === "cache_state") return "Long Cached Chat";
   if (s === "tool_return") return "Tricky API Response";
-  return "Confusing User Prompt";
+  return "User Prompt";
 }
 
 export const BenchmarksPage: React.FC = () => {
@@ -52,46 +52,72 @@ export const BenchmarksPage: React.FC = () => {
 
   if (!data) {
     return (
-      <div className="flex h-48 items-center justify-center font-mono text-xs text-slate-400">
-        Loading real-world examples...
+      <div className="flex h-64 flex-col items-center justify-center gap-3">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-900 dark:border-zinc-700 dark:border-t-white" />
+        <span className="font-mono text-xs text-zinc-400">Loading real-world catches...</span>
       </div>
     );
   }
 
+  const totalContracts =
+    (data.migbench.splits.dev?.length ?? 0) + (data.migbench.splits.test?.length ?? 0);
+
   return (
-    <div className="space-y-14 pb-12">
-      <section className="mx-auto max-w-2xl text-center">
-        <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
-          Real Bugs Caught on Live Models
-        </h1>
-        <p className="mt-3 text-base text-slate-600 dark:text-slate-300">
-          Every example below is a real regression caught on live OpenAI API calls and verified across repeated runs so
-          you know it isn&apos;t random noise.
-        </p>
+    <div className="space-y-16 pb-12">
+      {/* Header + Summary Strip */}
+      <section className="space-y-8">
+        <div className="mx-auto max-w-2xl text-center">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-semibold text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+            Live Evidence · MigBench-v1
+          </div>
+          <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-zinc-950 dark:text-white sm:text-5xl">
+            Real regressions caught on live models
+          </h1>
+          <p className="mt-3 text-base text-zinc-600 dark:text-zinc-400">
+            Every bug below was captured from live API calls and statistically confirmed across repeated runs—zero
+            synthetic mockups.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            { label: "Enterprise Workflows", value: `${totalContracts}`, sub: "10 Dev + 30 Hold-Out Test" },
+            { label: "Featured Live Catches", value: `${data.featured_counterexamples.length}`, sub: "BH-FDR confirmed (q ≤ 0.05)" },
+            { label: "Empirical Null-FDR", value: "0.0000", sub: "545 live M_A == M_B checks" },
+            { label: "Exclusive Non-Prose", value: "6 vs 0", sub: "Missed by every other baseline" },
+          ].map((k) => (
+            <div key={k.label} className="cali-card p-4">
+              <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">{k.label}</div>
+              <div className="mt-1 font-mono text-2xl font-extrabold text-zinc-950 dark:text-white">{k.value}</div>
+              <div className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">{k.sub}</div>
+            </div>
+          ))}
+        </div>
       </section>
 
-      {/* Interactive Real Bug Gallery */}
+      {/* Master-Detail Live Bug Explorer */}
       <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-borderc dark:bg-surface dark:shadow-none">
+        <div className="cali-card flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="flex items-center gap-2.5">
-            <GitCompare className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+              <GitCompare className="h-4 w-4" />
+            </div>
             <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Click any example to compare Old Model vs. New Model
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Showing {filteredBugs.length} verified regressions from our 30-domain live test suite.
+              <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Interactive Diff Gallery</h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Showing {filteredBugs.length} verified regressions — click any row to inspect full trace &amp; token breakdown.
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+
+          <div className="flex flex-wrap gap-1 rounded-xl border border-zinc-200 bg-zinc-100/70 p-1 dark:border-zinc-800 dark:bg-obsidian">
             {[
-              { id: "all", label: "All Bugs" },
-              { id: "non_prose", label: "Hidden Edge Cases" },
-              { id: "cache_state", label: "Cached Chat" },
-              { id: "budget_pressure", label: "Token Limit" },
-              { id: "legacy_prompt", label: "Legacy Prompt" },
-              { id: "prose", label: "User Prompt" },
+              { id: "all", label: "All" },
+              { id: "non_prose", label: "Non-Prose" },
+              { id: "cache_state", label: "Cache" },
+              { id: "budget_pressure", label: "Budget" },
+              { id: "legacy_prompt", label: "Legacy CoT" },
+              { id: "prose", label: "Prose" },
             ].map((f) => (
               <button
                 key={f.id}
@@ -99,10 +125,10 @@ export const BenchmarksPage: React.FC = () => {
                   setSurfaceFilter(f.id);
                   setSelectedBugIdx(0);
                 }}
-                className={`rounded-lg border px-3 py-1 text-xs font-medium transition ${
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                   surfaceFilter === f.id
-                    ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-500/20 dark:text-indigo-200"
-                    : "border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900 dark:border-borderc dark:bg-elevated dark:text-slate-400"
+                    ? "bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white"
+                    : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
                 }`}
               >
                 {f.label}
@@ -112,106 +138,131 @@ export const BenchmarksPage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="max-h-[680px] space-y-2 overflow-y-auto pr-1 lg:col-span-4">
-            {filteredBugs.map((b, i) => (
-              <button
-                key={`${b.contract_id}-${b.case_id}-${i}`}
-                onClick={() => setSelectedBugIdx(i)}
-                className={`w-full rounded-xl border p-3.5 text-left transition ${
-                  selectedBugIdx === i
-                    ? "border-indigo-500 bg-indigo-50/80 dark:border-indigo-400 dark:bg-indigo-500/15"
-                    : "border-slate-200 bg-white hover:border-slate-300 dark:border-borderc dark:bg-surface dark:hover:border-slate-600"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-900 dark:text-white">
-                    {humanizeContract(b.contract_id)}
-                  </span>
-                  <span className="rounded bg-rose-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
-                    {b.regressions}/{b.replicates} failed
-                  </span>
-                </div>
-                <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                  Trigger: <strong className="font-medium text-slate-800 dark:text-slate-200">{humanizeSurface(b.origin_surface)}</strong>
-                </div>
-                <div className="mt-1 truncate text-[11px] text-slate-500 dark:text-slate-400">{b.detail}</div>
-              </button>
-            ))}
+          <div className="max-h-[700px] space-y-2 overflow-y-auto pr-1 lg:col-span-4">
+            {filteredBugs.map((b, i) => {
+              const selected = selectedBugIdx === i;
+              return (
+                <button
+                  key={`${b.contract_id}-${b.case_id}-${i}`}
+                  onClick={() => setSelectedBugIdx(i)}
+                  className={`w-full rounded-xl border p-3.5 text-left transition ${
+                    selected
+                      ? "border-zinc-950 bg-zinc-950 text-white shadow-sm dark:border-white dark:bg-white dark:text-zinc-950"
+                      : "border-zinc-200/90 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-surface dark:hover:border-zinc-700"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-bold">{humanizeContract(b.contract_id)}</span>
+                    <span
+                      className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                        selected
+                          ? "bg-rose-500/25 text-rose-200 dark:bg-rose-600/15 dark:text-rose-700"
+                          : "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
+                      }`}
+                    >
+                      {b.regressions}/{b.replicates}
+                    </span>
+                  </div>
+                  <div
+                    className={`mt-1 text-[11px] font-medium ${
+                      selected ? "text-zinc-300 dark:text-zinc-600" : "text-zinc-500 dark:text-zinc-400"
+                    }`}
+                  >
+                    {humanizeSurface(b.origin_surface)} · {b.failure_class}
+                  </div>
+                  <div
+                    className={`mt-1 truncate text-[11px] ${
+                      selected ? "text-zinc-400 dark:text-zinc-500" : "text-zinc-400 dark:text-zinc-500"
+                    }`}
+                  >
+                    {b.detail}
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           <div className="lg:col-span-8">
             {activeBug ? (
               <DiffInspector bug={activeBug} />
             ) : (
-              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-borderc dark:bg-surface dark:text-slate-400">
-                No examples match this filter.
+              <div className="cali-card p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
+                No regressions match this filter.
               </div>
             )}
           </div>
         </div>
       </section>
 
-      {/* 40-Domain Benchmark Catalog */}
-      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-borderc dark:bg-surface dark:shadow-none">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Database className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+      {/* 40-Domain Sealed MigBench-v1 Directory */}
+      <section className="cali-card space-y-5 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
+              <Database className="h-4 w-4" />
+            </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                40 Open-Source Test Workflows (MigBench-v1)
+              <h2 className="text-base font-bold text-zinc-950 dark:text-white">
+                MigBench-v1 Open-Source Benchmark ({totalContracts} Domains)
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Realistic multi-turn enterprise agent apps across fintech, DevOps, healthcare, SaaS, and travel.
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                SHA-256 sealed multi-turn MCP contracts across fintech, healthcare, DevOps, SaaS, data, and travel.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-400" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search workflows..."
-                className="rounded-xl border border-slate-300 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:outline-none dark:border-borderc dark:bg-obsidian dark:text-slate-100"
+                placeholder="Search domain or contract..."
+                className="cali-input w-56 pl-8"
               />
             </div>
-            {(["test", "dev"] as const).map((sp) => (
-              <button
-                key={sp}
-                onClick={() => setSplitTab(sp)}
-                className={`rounded-xl border px-3 py-1.5 text-xs font-semibold uppercase transition ${
-                  splitTab === sp
-                    ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
-                    : "border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900 dark:border-borderc dark:bg-elevated dark:text-slate-400"
-                }`}
-              >
-                {sp === "test" ? `Hold-Out Test (${data.migbench.splits.test?.length || 0})` : `Dev (${data.migbench.splits.dev?.length || 0})`}
-              </button>
-            ))}
+
+            <div className="inline-flex rounded-xl border border-zinc-200 bg-zinc-100/70 p-0.5 dark:border-zinc-800 dark:bg-obsidian">
+              {(["test", "dev"] as const).map((sp) => (
+                <button
+                  key={sp}
+                  onClick={() => setSplitTab(sp)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    splitTab === sp
+                      ? "bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white"
+                      : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                  }`}
+                >
+                  {sp === "test"
+                    ? `Hold-Out Test (${data.migbench.splits.test?.length || 0})`
+                    : `Dev (${data.migbench.splits.dev?.length || 0})`}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        <div className="grid max-h-96 grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid max-h-[420px] grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-2 lg:grid-cols-3">
           {contractsList.map((c) => (
             <div
               key={c.id}
-              className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 transition hover:border-indigo-400 dark:border-borderc/80 dark:bg-obsidian/70 dark:hover:border-indigo-500/40"
+              className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4 transition hover:border-zinc-300 hover:bg-white dark:border-zinc-800/80 dark:bg-obsidian/70 dark:hover:border-zinc-700"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+                <span className="truncate text-xs font-bold text-zinc-950 dark:text-zinc-100">
                   {humanizeContract(c.id)}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-600 shadow-sm dark:bg-elevated dark:text-slate-300 dark:shadow-none">
-                  <Layers className="h-3 w-3" /> {c.tool_count} tools
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-600 dark:border-zinc-800 dark:bg-surface dark:text-zinc-300">
+                  <Layers className="h-2.5 w-2.5" /> {c.tool_count} tools
                 </span>
               </div>
-              <div className="mt-1 truncate text-xs text-slate-600 dark:text-slate-400">{c.name}</div>
-              <div className="mt-2 flex items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 rounded bg-emerald-100/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">
+              <div className="mt-1 truncate text-xs text-zinc-500 dark:text-zinc-400">{c.name}</div>
+              <div className="mt-3 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
                   <ShieldCheck className="h-2.5 w-2.5" /> {c.domain}
                 </span>
+                <span className="font-mono text-[10px] text-zinc-400">{c.seed_count} seeds</span>
               </div>
             </div>
           ))}

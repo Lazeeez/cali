@@ -52,19 +52,19 @@ export const ParetoChart: React.FC<ParetoChartProps> = ({
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-borderc dark:bg-surface dark:shadow-none">
+    <div className="cali-card p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
             Pareto Frontier: Cost vs. 95% Regression UCB
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Bottom-left is optimal (lowest $/1k tasks, lowest statistical regression bound). Click a node to inspect.
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            Bottom-left is optimal. Click any candidate node to inspect its counterexamples.
           </p>
         </div>
-        <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="flex items-center gap-3 text-[11px] text-zinc-500 dark:text-zinc-400">
           <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" /> Base
+            <span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> Base
           </span>
           <span className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Safe Pareto
@@ -86,15 +86,10 @@ export const ParetoChart: React.FC<ParetoChartProps> = ({
                 y1={y}
                 x2={W - PAD.right}
                 y2={y}
-                className="stroke-slate-200 dark:stroke-borderc"
+                className="stroke-zinc-200 dark:stroke-zinc-800"
                 strokeDasharray="3 3"
               />
-              <text
-                x={PAD.left - 8}
-                y={y + 4}
-                textAnchor="end"
-                className="fill-slate-500 font-mono text-[10px]"
-              >
+              <text x={PAD.left - 8} y={y + 4} textAnchor="end" className="fill-zinc-400 font-mono text-[10px]">
                 {(maxRisk * t).toFixed(0)}%
               </text>
               <line
@@ -102,22 +97,22 @@ export const ParetoChart: React.FC<ParetoChartProps> = ({
                 y1={PAD.top}
                 x2={x}
                 y2={PAD.top + plotH}
-                className="stroke-slate-200 dark:stroke-borderc"
+                className="stroke-zinc-200 dark:stroke-zinc-800"
                 strokeDasharray="3 3"
               />
-              <text
-                x={x}
-                y={H - 18}
-                textAnchor="middle"
-                className="fill-slate-500 font-mono text-[10px]"
-              >
+              <text x={x} y={H - 18} textAnchor="middle" className="fill-zinc-400 font-mono text-[10px]">
                 ${(maxCost * t).toFixed(2)}
               </text>
             </g>
           );
         })}
 
-        <text x={PAD.left + plotW / 2} y={H - 2} textAnchor="middle" className="fill-slate-500 text-[11px] dark:fill-slate-400">
+        <text
+          x={PAD.left + plotW / 2}
+          y={H - 2}
+          textAnchor="middle"
+          className="fill-zinc-500 text-[11px] dark:fill-zinc-400"
+        >
           Estimated Cost ($ / 1,000 Agent Tasks)
         </text>
         <text
@@ -125,7 +120,7 @@ export const ParetoChart: React.FC<ParetoChartProps> = ({
           y={PAD.top + plotH / 2}
           textAnchor="middle"
           transform={`rotate(-90 14 ${PAD.top + plotH / 2})`}
-          className="fill-slate-500 text-[11px] dark:fill-slate-400"
+          className="fill-zinc-500 text-[11px] dark:fill-zinc-400"
         >
           95% Regression UCB (%)
         </text>
@@ -146,15 +141,15 @@ export const ParetoChart: React.FC<ParetoChartProps> = ({
             cx={xScale(cert.base_model.usd_per_1k_tasks)}
             cy={yScale(0)}
             r={7}
-            fill="#6366f1"
-            className="stroke-white dark:stroke-indigo-100"
+            fill="#2563eb"
+            className="stroke-white dark:stroke-zinc-900"
             strokeWidth="2"
           />
           <text
             x={xScale(cert.base_model.usd_per_1k_tasks) - 6}
             y={yScale(0) - 11}
             textAnchor="end"
-            className="fill-indigo-700 font-mono text-[11px] font-semibold dark:fill-indigo-300"
+            className="fill-blue-700 font-mono text-[11px] font-semibold dark:fill-blue-400"
           >
             {cert.base_model.name} (Base)
           </text>
@@ -171,19 +166,19 @@ export const ParetoChart: React.FC<ParetoChartProps> = ({
               onClick={() => onSelectCandidate(c.candidate_name)}
               className="cursor-pointer"
             >
-              {isSelected && <circle cx={cx} cy={cy} r={13} fill={color} opacity="0.2" />}
+              {isSelected && <circle cx={cx} cy={cy} r={14} fill={color} opacity="0.18" />}
               <circle
                 cx={cx}
                 cy={cy}
                 r={isSelected ? 8.5 : 7}
                 fill={color}
-                className={isSelected ? "stroke-slate-900 dark:stroke-white" : "stroke-white dark:stroke-surface"}
+                className={isSelected ? "stroke-zinc-950 dark:stroke-white" : "stroke-white dark:stroke-surface"}
                 strokeWidth="2"
               />
               <text
                 x={cx + 10}
                 y={cy + 4}
-                className="fill-slate-800 font-mono text-[11px] font-medium dark:fill-slate-200"
+                className="fill-zinc-800 font-mono text-[11px] font-medium dark:fill-zinc-200"
               >
                 {c.candidate_name}
                 {c.pareto_optimal ? " ★" : ""}

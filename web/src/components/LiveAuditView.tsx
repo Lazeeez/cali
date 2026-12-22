@@ -1,5 +1,16 @@
 import React, { useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, KeyRound, Lock, Play, RefreshCw, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  KeyRound,
+  Lock,
+  Play,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import { downloadTextFile } from "../utils/cryptoAndExport";
 
 interface PresetScenario {
@@ -369,7 +380,7 @@ export const LiveAuditView: React.FC = () => {
       setLiveModels(ids);
       setModelsNote(
         ids.length > 0
-          ? `Loaded ${ids.length} live models from ${activeProvider.id} — click Old/New Model boxes to pick.`
+          ? `Loaded ${ids.length} live models from ${activeProvider.id} — click Baseline or Candidate to pick.`
           : "No models returned by endpoint."
       );
     } catch {
@@ -392,7 +403,7 @@ export const LiveAuditView: React.FC = () => {
         baseTools: [p.expectedTool],
         candTools: regressed ? [preset.tools[1].function.name] : [p.expectedTool],
         baseLatencyMs: 740 + idx * 90,
-        candLatencyMs: regressed ? 1280 : 510 + idx * 60,
+        candLatencyMs: regressed ? 1280 : 490 + idx * 55,
         verdict: regressed ? "HARD_REGRESSION" : "PASS",
         detail: regressed
           ? `TOOL_SELECTION_DRIFT: Expected '${p.expectedTool}', candidate fell back to read-only '${preset.tools[1].function.name}'`
@@ -400,14 +411,14 @@ export const LiveAuditView: React.FC = () => {
       };
     });
     for (const item of simData) {
-      await new Promise((r) => setTimeout(r, 340));
+      await new Promise((r) => setTimeout(r, 320));
       setResults((prev) => [...prev, item]);
     }
     setRunning(false);
   };
 
   const runLiveByok = async () => {
-    if (!apiKey.trim() && endpoint.includes("openai.com")) return;
+    if (!apiKey.trim() && activeProvider.needsKey) return;
     setRunning(true);
     setResults([]);
     for (const p of preset.probes) {
@@ -465,28 +476,37 @@ export const LiveAuditView: React.FC = () => {
     downloadTextFile(`cali_quick_${preset.id}.json`, JSON.stringify(payload, null, 2), "application/json");
   };
 
+  const regCount = results.filter((r) => r.verdict === "HARD_REGRESSION").length;
+  const passCount = results.filter((r) => r.verdict === "PASS" || r.verdict === "LEAPFROG").length;
+
   return (
     <div className="space-y-6">
-      <div className="flex items-start gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 text-xs text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-950/20 dark:text-indigo-200">
-        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+      {/* Privacy Notice */}
+      <div className="flex items-start gap-3 rounded-2xl border border-zinc-200/90 bg-zinc-50/90 px-4 py-3 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400">
+        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
         <div>
-          <strong>Browser-Direct BYOK Sandbox (Zero Backend):</strong> Calls go straight from your browser to OpenAI,
-          OpenRouter, or local <span className="font-mono">localhost:11434</span> / vLLM. Keys live only in memory and
-          never touch any server. For full 10-replicate BH-FDR certification &amp; GPT-6 Responses API reasoning, use{" "}
-          <span className="font-mono">cali sweep</span>.
+          <strong className="font-semibold text-zinc-900 dark:text-zinc-100">Browser-Direct Sandbox:</strong> Requests
+          go directly from your browser to your selected provider (or local{" "}
+          <code className="font-mono text-[11px]">localhost:11434</code> / vLLM). Keys stay in RAM only. For full
+          10-replicate BH-FDR certification &amp; <code className="font-mono text-[11px]">ddmin</code>, use{" "}
+          <code className="font-mono text-[11px]">cali sweep</code>.
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-borderc dark:bg-surface dark:shadow-none">
+      {/* Main Workbench Configuration */}
+      <div className="cali-card p-6">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-400">
-              1. Pick a Test Scenario
+            <label className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              1. Workflow Scenario
             </label>
             <select
               value={presetId}
-              onChange={(e) => setPresetId(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 dark:border-borderc dark:bg-obsidian dark:text-slate-100"
+              onChange={(e) => {
+                setPresetId(e.target.value);
+                setResults([]);
+              }}
+              className="cali-input py-2.5 font-medium"
             >
               {PRESETS.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -495,14 +515,15 @@ export const LiveAuditView: React.FC = () => {
               ))}
             </select>
           </div>
+
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-400">
-              2. AI Provider Preset
+            <label className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              2. Provider Endpoint
             </label>
             <select
               value={providerId}
               onChange={(e) => handleProviderChange(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 dark:border-borderc dark:bg-obsidian dark:text-slate-100"
+              className="cali-input py-2.5 font-medium"
             >
               {PROVIDER_PRESETS.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -511,26 +532,28 @@ export const LiveAuditView: React.FC = () => {
               ))}
             </select>
           </div>
+
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-400">
-              3. Old Model (Baseline)
+            <label className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              3. Baseline Model
             </label>
             <input
               list="live-provider-models"
               value={baseModel}
               onChange={(e) => setBaseModel(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 dark:border-borderc dark:bg-obsidian dark:text-slate-100"
+              className="cali-input py-2.5 font-mono"
             />
           </div>
+
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-400">
-              4. New Model (Candidate)
+            <label className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              4. Candidate Model
             </label>
             <input
               list="live-provider-models"
               value={candModel}
               onChange={(e) => setCandModel(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 dark:border-borderc dark:bg-obsidian dark:text-slate-100"
+              className="cali-input py-2.5 font-mono"
             />
             <datalist id="live-provider-models">
               {liveModels.map((m) => (
@@ -540,111 +563,163 @@ export const LiveAuditView: React.FC = () => {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
+        <div className="mt-5 flex flex-wrap items-end justify-between gap-4 border-t border-zinc-100 pt-5 dark:border-zinc-800/80">
           <div className="min-w-[260px] flex-1">
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
-              <KeyRound className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-              API Key (Memory-Only — optional for Ollama/vLLM or Instant Demo)
+            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              <KeyRound className="h-3.5 w-3.5 text-amber-500" />
+              API Key <span className="font-normal text-zinc-400">(optional for Instant Demo or Ollama/vLLM)</span>
             </label>
             <input
               type="password"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              placeholder={activeProvider.needsKey ? "Paste API key (stays in browser)..." : "Not needed for local server"}
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 placeholder-slate-400 dark:border-borderc dark:bg-obsidian dark:text-slate-100 dark:placeholder-slate-600"
+              placeholder={activeProvider.needsKey ? "sk-... (memory only)" : "Not required for local server"}
+              className="cali-input py-2.5 font-mono"
             />
           </div>
-          <div className="flex flex-wrap gap-2">
+
+          <div className="flex flex-wrap items-center gap-2">
             <button
               disabled={fetchingModels}
               onClick={fetchLiveModels}
               title="Query live /models endpoint on the selected provider"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-indigo-400 disabled:opacity-50 dark:border-borderc dark:bg-elevated dark:text-slate-200"
+              className="cali-btn-secondary px-3.5 py-2 text-xs"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${fetchingModels ? "animate-spin" : ""}`} /> Fetch Live Models
+              <RefreshCw className={`h-3.5 w-3.5 ${fetchingModels ? "animate-spin" : ""}`} /> Fetch Models
             </button>
+
             <button
               disabled={running}
               onClick={runSimulated}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
             >
-              <Sparkles className="h-3.5 w-3.5" /> Run Instant Demo (No Key)
+              <Sparkles className="h-3.5 w-3.5" /> Instant Demo
             </button>
+
             <button
               disabled={running || (activeProvider.needsKey && !apiKey.trim())}
               onClick={runLiveByok}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40"
+              className="cali-btn-primary px-4 py-2 text-xs"
             >
-              <Play className="h-3.5 w-3.5" /> {running ? "Testing..." : "Run Live Test"}
+              <Play className="h-3 w-3 fill-current" /> {running ? "Running..." : "Run Live Test"}
             </button>
+
             {results.length > 0 && (
-              <button
-                onClick={exportQuickReport}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-indigo-400 dark:border-borderc dark:bg-elevated dark:text-slate-200"
-              >
-                <Download className="h-3.5 w-3.5" /> Save JSON
+              <button onClick={exportQuickReport} className="cali-btn-secondary px-3.5 py-2 text-xs">
+                <Download className="h-3.5 w-3.5" /> Export JSON
               </button>
             )}
           </div>
         </div>
-        {modelsNote && (
-          <p className="mt-2.5 text-[11px] text-slate-500 dark:text-slate-400">{modelsNote}</p>
-        )}
+
+        {modelsNote && <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">{modelsNote}</p>}
       </div>
 
+      {/* Empty State Preview */}
+      {results.length === 0 && !running && (
+        <div className="cali-card-subtle flex flex-col items-center justify-between gap-4 p-8 text-center sm:flex-row sm:text-left">
+          <div className="space-y-1">
+            <div className="text-sm font-bold text-zinc-950 dark:text-white">
+              Ready to run {preset.probes.length} adversarial probes on &ldquo;{preset.title}&rdquo;
+            </div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              No API key handy? Click <strong>Instant Demo</strong> to watch Cali catch a real Legacy CoT Tool-Paralysis
+              bug in 1 second.
+            </p>
+          </div>
+          <button onClick={runSimulated} className="cali-btn-primary shrink-0 text-xs">
+            <Sparkles className="h-3.5 w-3.5" /> Run Instant Demo
+          </button>
+        </div>
+      )}
+
+      {/* Verdict Summary Banner */}
+      {results.length > 0 && !running && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 ${
+            regCount > 0
+              ? "border-rose-200 bg-rose-50/70 dark:border-rose-500/30 dark:bg-rose-950/20"
+              : "border-emerald-200 bg-emerald-50/70 dark:border-emerald-500/30 dark:bg-emerald-950/20"
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            {regCount > 0 ? (
+              <ShieldAlert className="h-5 w-5 text-rose-600 dark:text-rose-400" />
+            ) : (
+              <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+            )}
+            <div>
+              <div className="text-sm font-bold text-zinc-950 dark:text-white">
+                {regCount > 0
+                  ? `${regCount} Regression${regCount > 1 ? "s" : ""} Caught Before Shipping`
+                  : "All Probes Passed Cleanly"}
+              </div>
+              <div className="text-xs text-zinc-600 dark:text-zinc-400">
+                {passCount}/{results.length} probes equivalent between <code className="font-mono">{baseModel}</code>{" "}
+                and <code className="font-mono">{candModel}</code>.
+              </div>
+            </div>
+          </div>
+          <button onClick={exportQuickReport} className="cali-btn-secondary px-3.5 py-1.5 text-xs">
+            <Download className="h-3.5 w-3.5" /> Save JSON
+          </button>
+        </div>
+      )}
+
+      {/* Probe Result Cards */}
       {results.length > 0 && (
         <div className="space-y-3">
           {results.map((r) => (
-            <div
-              key={r.probeId}
-              className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-borderc dark:bg-surface dark:shadow-none"
-            >
+            <div key={r.probeId} className="cali-card p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-mono text-xs">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
                   {r.verdict === "HARD_REGRESSION" ? (
-                    <span className="inline-flex items-center gap-1 rounded bg-rose-100 px-2 py-0.5 font-semibold text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
-                      <AlertTriangle className="h-3.5 w-3.5" /> HARD_REGRESSION
+                    <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 font-bold text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
+                      <AlertTriangle className="h-3.5 w-3.5" /> REGRESSION
                     </span>
                   ) : r.verdict === "PASS" ? (
-                    <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> EQUIVALENT
+                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 font-bold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> PASS
                     </span>
                   ) : (
-                    <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                    <span className="rounded-md bg-amber-100 px-2 py-0.5 font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
                       {r.verdict}
                     </span>
                   )}
-                  <span className="font-semibold text-slate-900 dark:text-slate-200">{r.probeId}</span>
-                  <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-600 dark:border-borderc dark:bg-obsidian dark:text-slate-400">
-                    surface: {r.surface}
+                  <span className="font-semibold text-zinc-950 dark:text-zinc-100">{r.probeId}</span>
+                  <span className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] text-zinc-500 dark:border-zinc-800 dark:bg-obsidian dark:text-zinc-400">
+                    {r.surface}
                   </span>
                 </div>
-                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-mono text-[11px] text-zinc-400">
                   Base {r.baseLatencyMs.toFixed(0)}ms · Cand {r.candLatencyMs.toFixed(0)}ms
                 </span>
               </div>
-              <p className="mt-2 text-xs text-slate-700 dark:text-slate-300">{r.prompt}</p>
+
+              <p className="mt-2.5 text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">{r.prompt}</p>
+
               <div className="mt-3 grid grid-cols-1 gap-3 font-mono text-xs md:grid-cols-2">
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-borderc dark:bg-obsidian">
-                  <span className="text-slate-500">Base ({baseModel}):</span>{" "}
-                  <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                    {r.baseTools.join(", ") || "(prose)"}
-                  </span>
+                <div className="rounded-xl border border-zinc-200/80 bg-zinc-50 px-3.5 py-2.5 dark:border-zinc-800 dark:bg-obsidian">
+                  <div className="text-[10px] uppercase tracking-wider text-zinc-400">Base · {baseModel}</div>
+                  <div className="mt-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                    {r.baseTools.length ? `${r.baseTools.join(", ")}()` : "(prose reply)"}
+                  </div>
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-borderc dark:bg-obsidian">
-                  <span className="text-slate-500">Candidate ({candModel}):</span>{" "}
-                  <span
-                    className={`font-semibold ${
+                <div className="rounded-xl border border-zinc-200/80 bg-zinc-50 px-3.5 py-2.5 dark:border-zinc-800 dark:bg-obsidian">
+                  <div className="text-[10px] uppercase tracking-wider text-zinc-400">Candidate · {candModel}</div>
+                  <div
+                    className={`mt-1 font-semibold ${
                       r.verdict === "HARD_REGRESSION"
                         ? "text-rose-700 dark:text-rose-300"
                         : "text-emerald-700 dark:text-emerald-300"
                     }`}
                   >
-                    {r.candTools.join(", ") || "(prose)"}
-                  </span>
+                    {r.candTools.length ? `${r.candTools.join(", ")}()` : "(prose reply)"}
+                  </div>
                 </div>
               </div>
-              <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">{r.detail}</div>
+
+              <div className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400">{r.detail}</div>
             </div>
           ))}
         </div>

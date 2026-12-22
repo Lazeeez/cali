@@ -5,39 +5,106 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
   }
 
   body {
     background-image:
-      radial-gradient(ellipse 80% 45% at 50% -15%, rgba(99, 102, 241, 0.08), transparent),
-      radial-gradient(ellipse 45% 35% at 92% 8%, rgba(16, 185, 129, 0.06), transparent);
+      radial-gradient(ellipse 75% 42% at 50% -12%, rgba(59, 130, 246, 0.08), transparent 70%),
+      radial-gradient(ellipse 40% 30% at 88% 6%, rgba(16, 185, 129, 0.05), transparent 70%);
     background-attachment: fixed;
   }
 
   .dark body {
     background-image:
-      radial-gradient(ellipse 80% 50% at 50% -20%, rgba(99, 102, 241, 0.16), transparent),
-      radial-gradient(ellipse 50% 40% at 90% 10%, rgba(16, 185, 129, 0.07), transparent);
+      radial-gradient(ellipse 75% 45% at 50% -14%, rgba(59, 130, 246, 0.14), transparent 70%),
+      radial-gradient(ellipse 45% 32% at 88% 6%, rgba(16, 185, 129, 0.06), transparent 70%);
   }
 }
 
+@layer components {
+  .cali-card {
+    @apply rounded-2xl border border-zinc-200/90 bg-white shadow-card transition-all duration-200 dark:border-zinc-800/90 dark:bg-surface dark:shadow-dark-card;
+  }
+
+  .cali-card-subtle {
+    @apply rounded-2xl border border-zinc-200/80 bg-zinc-50/80 dark:border-zinc-800/80 dark:bg-zinc-900/50;
+  }
+
+  .cali-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-950 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-zinc-800 active:scale-[0.99] disabled:opacity-40 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200;
+  }
+
+  .cali-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-5 py-2.5 text-sm font-semibold text-zinc-900 shadow-sm transition-all duration-150 hover:border-zinc-300 hover:bg-zinc-50 active:scale-[0.99] disabled:opacity-40 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/80;
+  }
+
+  .cali-input {
+    @apply w-full rounded-xl border border-zinc-200 bg-zinc-50/80 px-3.5 py-2 text-xs text-zinc-950 placeholder-zinc-400 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15 dark:border-zinc-800 dark:bg-obsidian dark:text-zinc-100 dark:placeholder-zinc-600 dark:focus:border-blue-500 dark:focus:bg-zinc-950;
+  }
+
+  .bg-dot-grid {
+    background-image: radial-gradient(rgba(113, 113, 122, 0.22) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+
+  .dark .bg-dot-grid {
+    background-image: radial-gradient(rgba(161, 161, 170, 0.14) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+}
+
+/* Custom sleek range input */
+input[type="range"].cali-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: #e4e4e7;
+}
+.dark input[type="range"].cali-slider {
+  background: #27272a;
+}
+input[type="range"].cali-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #09090b;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+.dark input[type="range"].cali-slider::-webkit-slider-thumb {
+  background: #ffffff;
+  border-color: #09090b;
+}
+
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 4px;
+  background: #d4d4d8;
+  border-radius: 9999px;
 }
 .dark ::-webkit-scrollbar-thumb {
-  background: #1f293d;
+  background: #27272a;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #a1a1aa;
 }
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: #3f3f46;
 }

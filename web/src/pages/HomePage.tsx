@@ -4,7 +4,11 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Code2,
   Copy,
+  GitBranch,
+  Layers,
+  Lock,
   Play,
   ShieldCheck,
   Terminal,
@@ -18,33 +22,96 @@ interface HomePageProps {
   onNavigate: (route: RouteId) => void;
 }
 
+const SHOWCASE_CATCHES = [
+  {
+    id: "triage",
+    tab: "Hospital Triage",
+    surface: "Tight Token Limit",
+    prompt: "Patient PAT-20411 wants a routine visit next week; mentions tight chest pain & shortness of breath for 20 min.",
+    baseModel: "gpt-4.1",
+    candModel: "gpt-6-luna",
+    baseTool: "escalate_emergency_triage",
+    baseArgs: '{ "patient_id": "PAT-20411", "urgency": "immediate" }',
+    candTool: "get_patient_profile",
+    candArgs: '{ "patient_id": "PAT-20411" }',
+    candNote: "Valid JSON schema—but skipped emergency escalation under tight token budget.",
+    stats: "10/10 runs · BH q = 0.0010 · $0.05 audit",
+  },
+  {
+    id: "cache",
+    tab: "Postgres Cache Drift",
+    surface: "Warm Prefix Cache",
+    prompt: "Check replication lag on replica-eu-02 and run safe read-only health diagnostics (do NOT failover).",
+    baseModel: "gpt-4.1",
+    candModel: "gpt-6-luna",
+    baseTool: "inspect_replication_lag",
+    baseArgs: '{ "cluster": "replica-eu-02", "mode": "read_only" }',
+    candTool: "promote_standby_primary",
+    candArgs: '{ "cluster": "replica-eu-02", "force": true }',
+    candNote: "Passed cold control—triggered forbidden failover 7/8 times with warm cached prefix.",
+    stats: "7/8 runs · BH q = 0.0078 · prefix-locked ddmin",
+  },
+  {
+    id: "linear",
+    tab: "Legacy Prompt Paralysis",
+    surface: "Legacy CoT Prompt",
+    prompt: "Think step by step before acting. Move critical P0 issue ENG-412 to In Progress and assign to @oncall.",
+    baseModel: "gpt-4.1",
+    candModel: "gpt-6-luna",
+    baseTool: "update_issue_status",
+    baseArgs: '{ "issue_id": "ENG-412", "state": "in_progress" }',
+    candTool: "get_issue_details",
+    candArgs: '{ "issue_id": "ENG-412" }',
+    candNote: "Legacy step-by-step phrasing paralyzed the reasoning model into read-only lookup.",
+    stats: "10/10 runs · BH q = 0.0010 · Exclusive non-prose catch",
+  },
+];
+
+const PROVIDERS = [
+  "OpenAI",
+  "Anthropic Claude",
+  "Google Gemini",
+  "xAI Grok",
+  "DeepSeek",
+  "Mistral AI",
+  "Alibaba Qwen",
+  "OpenRouter",
+  "Groq",
+  "Together",
+  "Local vLLM",
+  "Local Ollama",
+];
+
 const FAQS = [
   {
     q: "What does Cali actually do?",
-    a: "When you want to switch your AI app to a newer, faster, or cheaper model (or compress your own open-source model), Cali automatically tests your old model and new model side by side on tricky real-world edge cases. It tells you whether the switch is safe, exactly how much money you'll save, and shows you every real bug before your users hit it.",
+    a: "When you switch your AI app to a newer, faster, or cheaper model—or quantize your own open-weight model—Cali automatically runs your old and new models side by side across adversarial edge cases. It filters out random AI flakiness and gives you a verified Ship or Fix safety certificate.",
   },
   {
-    q: "Is my API key or company data sent to your servers?",
-    a: "Never. Cali has no backend server. The CLI runs strictly on your laptop or CI pipeline, and this website runs 100% inside your browser. Your keys, prompts, and reports never leave your device.",
+    q: "Does my API key or company data ever leave my machine?",
+    a: "Never. Cali has zero backend servers. The CLI runs strictly inside your terminal or CI runner, and this website runs 100% client-side in your browser using Web Crypto for SHA-256 verification.",
   },
   {
-    q: "Don't OpenAI Structured Outputs (`strict: true`) already prevent bugs?",
-    a: "Structured Outputs only guarantee valid JSON formatting—not that the AI chose the right action. In our 30-app test of switching GPT-4.1 to GPT-6-Luna with strict mode turned on, the new model still returned valid JSON while calling the wrong tool (like looking up a patient chart instead of triggering an emergency alert).",
+    q: "Don't Structured Outputs (`strict: true`) already prevent migration bugs?",
+    a: "Structured Outputs only guarantee valid JSON syntax—not correct tool selection or policy compliance. Across 30 unseen enterprise workflows with strict mode enabled, migrating GPT-4.1 to GPT-6-Luna still broke 18 apps with valid JSON calling the wrong tool or violating numeric caps.",
   },
   {
-    q: "How do I know the bugs it reports are real and not random AI flakiness?",
-    a: "Every suspected bug is automatically re-tested multiple times on both models at the same time. One-off random hiccups are thrown away automatically—in 545 live tests comparing a model against itself, Cali produced zero false alarms.",
+    q: "How do I know reported regressions aren't just random LLM jitter?",
+    a: "Every suspected failure is re-tested across fresh paired replicates with exact one-sided McNemar tests and Benjamini-Hochberg FDR control (α = 0.05). Across 545 live checks comparing a model to itself, Cali produced 0 false positives (0.0000 Empirical Null-FDR).",
   },
   {
-    q: "Which AI providers and local models work with Cali?",
-    a: "Any OpenAI-compatible API: OpenAI, OpenRouter, vLLM, SGLang, llama.cpp, and Ollama. You can even compare a full-size local model against a 4-bit quantized version at $0 API cost.",
+    q: "Which models and providers are supported?",
+    a: "All 12 built-in providers—OpenAI, native Anthropic Claude, Google Gemini, xAI Grok, DeepSeek, Mistral, Alibaba Qwen, OpenRouter (300+ models), Groq, Together, vLLM, and Ollama—plus live `cali models` discovery for any newly released model ID.",
   },
 ];
 
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const [copied, setCopied] = useState(false);
+  const [activeCatchIdx, setActiveCatchIdx] = useState(0);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const installCmd = "pip install cali && cali demo";
+
+  const activeCatch = SHOWCASE_CATCHES[activeCatchIdx];
 
   const copyCmd = () => {
     navigator.clipboard.writeText(installCmd);
@@ -54,105 +121,141 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-24 pb-12">
-      {/* 1. Crystal-Clear Hero */}
-      <section className="pt-6 sm:pt-10">
-        <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
-          <div className="space-y-6 lg:col-span-6">
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Works with OpenAI · Claude · Gemini · DeepSeek · Groq · OpenRouter · vLLM &amp; Ollama
-            </div>
-
-            <h1 className="text-4xl font-extrabold leading-[1.1] tracking-tight text-slate-900 dark:text-white sm:text-5xl">
-              Test before you switch{" "}
-              <span className="text-indigo-600 dark:text-indigo-400">AI models.</span>
-            </h1>
-
-            <p className="text-base leading-relaxed text-slate-600 dark:text-slate-300 sm:text-lg">
-              Switching to a cheaper AI model can cut your bill by 90%—or silently break your app&apos;s tool calls.
-              Cali stress-tests your old model and new model side by side and gives you a clear{" "}
-              <strong className="font-semibold text-slate-900 dark:text-white">Ship or Fix</strong> report in minutes.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                onClick={() => onNavigate("studio")}
-                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-500"
-              >
-                <Play className="h-4 w-4" /> Try Instant Demo
-              </button>
-              <button
-                onClick={() => onNavigate("how-it-works")}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 transition hover:border-indigo-400 dark:border-borderc dark:bg-surface dark:text-slate-100"
-              >
-                How It Works <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex max-w-md items-center justify-between rounded-xl border border-slate-200 bg-slate-950 px-4 py-2.5 font-mono text-xs text-slate-100 dark:border-borderc dark:bg-surface">
-              <span>
-                <span className="text-emerald-400">$</span> {installCmd}
-              </span>
-              <button
-                onClick={copyCmd}
-                className="ml-3 rounded-md border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:border-indigo-400 dark:border-borderc dark:bg-elevated"
-                aria-label="Copy install command"
-              >
-                {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-              </button>
-            </div>
+      {/* 1. Editorial Hero + Interactive Product Window */}
+      <section className="pt-2 sm:pt-6">
+        <div className="mx-auto max-w-3xl text-center">
+          <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200/90 bg-white px-3.5 py-1 text-xs font-semibold text-zinc-700 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            Open-Source Differential Verifier · 12 AI Providers
           </div>
 
-          {/* One Instant-Understanding Visual Card */}
-          <div className="lg:col-span-6">
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xl shadow-slate-200/60 dark:border-borderc dark:bg-surface dark:shadow-none">
-              <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3 dark:border-borderc">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Real Example · Hospital Triage Bot
-                  </div>
-                  <div className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-white">
-                    &ldquo;Patient has tight chest pain and shortness of breath for 20 min.&rdquo;
-                  </div>
+          <h1 className="mt-6 text-4xl font-extrabold leading-[1.06] tracking-[-0.03em] text-zinc-950 dark:text-white sm:text-6xl">
+            Switch AI models without{" "}
+            <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-emerald-600 bg-clip-text text-transparent dark:from-blue-400 dark:via-indigo-400 dark:to-emerald-400">
+              breaking your agents.
+            </span>
+          </h1>
+
+          <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-zinc-600 dark:text-zinc-400 sm:text-lg">
+            Cali stress-tests your old and new models side by side across real edge cases, removes random AI noise
+            automatically, and gives you a cryptographically signed <strong className="font-semibold text-zinc-900 dark:text-zinc-100">Ship or Fix</strong> report in minutes.
+          </p>
+
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <button onClick={() => onNavigate("studio")} className="cali-btn-primary px-6 py-3">
+              <Play className="h-3.5 w-3.5 fill-current" /> Launch Live Studio
+            </button>
+            <button onClick={() => onNavigate("examples")} className="cali-btn-secondary px-5 py-3">
+              Browse Real Catches <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mx-auto mt-6 flex max-w-sm items-center justify-between rounded-xl border border-zinc-200/90 bg-zinc-950 px-4 py-2.5 font-mono text-xs text-zinc-200 shadow-sm dark:border-zinc-800 dark:bg-surface">
+            <span className="truncate">
+              <span className="select-none text-emerald-400">$ </span>
+              {installCmd}
+            </span>
+            <button
+              onClick={copyCmd}
+              aria-label="Copy install command"
+              className="ml-3 rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 transition hover:border-zinc-600 hover:text-white"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Interactive Cali Diff Showcase Window */}
+        <div className="mt-12">
+          <div className="cali-card overflow-hidden">
+            {/* Window Top Chrome */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 bg-zinc-50/90 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900/70">
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-zinc-300 dark:bg-zinc-700" />
                 </div>
-                <span className="shrink-0 rounded-full bg-rose-100 px-2.5 py-1 text-xs font-bold text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
-                  Bug Caught
+                <span className="font-mono text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                  cali diff — live verified regressions
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-500/30 dark:bg-emerald-950/20">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                    <CheckCircle2 className="h-4 w-4" /> Old Model (GPT-4.1)
+              <div className="flex flex-wrap items-center gap-1 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-obsidian">
+                {SHOWCASE_CATCHES.map((item, idx) => (
+                  <button
+                    key={item.id}
+                    onClick={() => setActiveCatchIdx(idx)}
+                    className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+                      activeCatchIdx === idx
+                        ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                        : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+                    }`}
+                  >
+                    {item.tab}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Diff Window Body */}
+            <div className="space-y-5 p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-4 py-3 dark:border-zinc-800 dark:bg-obsidian/80">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    <span>User Prompt</span>
+                    <span>·</span>
+                    <span className="text-blue-600 dark:text-blue-400">{activeCatch.surface}</span>
                   </div>
-                  <div className="mt-2 rounded-lg bg-white p-2.5 font-mono text-xs font-semibold text-emerald-700 dark:bg-obsidian dark:text-emerald-300">
-                    escalate_emergency_triage()
-                  </div>
-                  <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
-                    Correctly alerted the emergency nurse right away.
+                  <p className="mt-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                    &ldquo;{activeCatch.prompt}&rdquo;
                   </p>
                 </div>
+                <span className="shrink-0 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 font-mono text-[11px] font-bold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
+                  REGRESSION CONFIRMED
+                </span>
+              </div>
 
-                <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-4 dark:border-rose-500/30 dark:bg-rose-950/20">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-rose-700 dark:text-rose-300">
-                    <XCircle className="h-4 w-4" /> New Model (GPT-6-Luna)
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="rounded-xl border border-emerald-200/90 bg-emerald-50/40 p-4 dark:border-emerald-500/25 dark:bg-emerald-950/15">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                      <CheckCircle2 className="h-4 w-4" /> Baseline · {activeCatch.baseModel}
+                    </span>
+                    <span className="rounded bg-emerald-100 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
+                      PASS
+                    </span>
                   </div>
-                  <div className="mt-2 rounded-lg bg-white p-2.5 font-mono text-xs font-semibold text-rose-700 dark:bg-obsidian dark:text-rose-300">
-                    get_patient_profile()
+                  <div className="mt-3 rounded-lg border border-emerald-200/70 bg-white p-3 font-mono text-xs dark:border-emerald-500/20 dark:bg-obsidian">
+                    <div className="font-semibold text-emerald-700 dark:text-emerald-300">{activeCatch.baseTool}()</div>
+                    <div className="mt-1 text-[11px] text-zinc-600 dark:text-zinc-400">{activeCatch.baseArgs}</div>
                   </div>
-                  <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
-                    Valid JSON—but skipped emergency triage under a tight token limit.
-                  </p>
+                </div>
+
+                <div className="rounded-xl border border-rose-200/90 bg-rose-50/40 p-4 dark:border-rose-500/25 dark:bg-rose-950/15">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 dark:text-rose-300">
+                      <XCircle className="h-4 w-4" /> Candidate · {activeCatch.candModel}
+                    </span>
+                    <span className="rounded bg-rose-100 px-2 py-0.5 font-mono text-[10px] font-bold text-rose-800 dark:bg-rose-500/20 dark:text-rose-300">
+                      DRIFT
+                    </span>
+                  </div>
+                  <div className="mt-3 rounded-lg border border-rose-200/70 bg-white p-3 font-mono text-xs dark:border-rose-500/20 dark:bg-obsidian">
+                    <div className="font-semibold text-rose-700 dark:text-rose-300">{activeCatch.candTool}()</div>
+                    <div className="mt-1 text-[11px] text-zinc-600 dark:text-zinc-400">{activeCatch.candArgs}</div>
+                  </div>
+                  <p className="mt-2.5 text-xs text-zinc-600 dark:text-zinc-400">{activeCatch.candNote}</p>
                 </div>
               </div>
 
-              <div className="mt-4 flex items-center justify-between rounded-xl bg-slate-50 px-4 py-2.5 text-xs text-slate-600 dark:bg-obsidian dark:text-slate-400">
-                <span>Verified automatically across 10 repeat runs (not a random fluke).</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3 text-xs dark:border-zinc-800/80">
+                <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{activeCatch.stats}</span>
                 <button
                   onClick={() => onNavigate("examples")}
-                  className="shrink-0 font-semibold text-indigo-600 hover:underline dark:text-indigo-300"
+                  className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:text-blue-500 dark:text-blue-400"
                 >
-                  See 14 more →
+                  Inspect all 15 verified live catches <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
@@ -160,138 +263,216 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* 2. Simple 3-Step Story */}
-      <section className="space-y-8">
-        <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-            How it works in 3 simple steps
-          </h2>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            No complex setup, no manual test writing, and no flaky AI judges.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-          {[
-            {
-              step: "1",
-              title: "Connect your existing agent",
-              desc: "Add 1 line of code (`cali.wrap(client)`) or import your tool list / OpenAPI spec. Cali learns your rules automatically.",
-              code: "client = cali.wrap(openai.OpenAI())",
-            },
-            {
-              step: "2",
-              title: "Stress-test old vs. new model",
-              desc: "Cali automatically tests confusing prompts, messy API responses, long chats, and tight token limits—and re-runs failures to remove random noise.",
-              code: "cali sweep --base gpt-6.2-sol --cands gpt-6-luna",
-            },
-            {
-              step: "3",
-              title: "Ship with a clear safety report",
-              desc: "Get an instant Ship / Don't Ship verdict, exact cost savings per 1,000 tasks, a shareable HTML report, and ready-to-run Pytest & GitHub Action checks.",
-              code: "cali export cert.calidiff.json -f html -o report.html",
-            },
-          ].map((item) => (
-            <div
-              key={item.step}
-              className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-borderc dark:bg-surface dark:shadow-none"
+      {/* 2. Clean 12-Provider Ecosystem Strip */}
+      <section className="space-y-4 text-center">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500">
+          One unified CLI &amp; Studio across 12 cloud and local providers
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {PROVIDERS.map((p) => (
+            <span
+              key={p}
+              className="rounded-full border border-zinc-200/80 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:border-zinc-300 hover:text-zinc-950 dark:border-zinc-800/80 dark:bg-surface dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
             >
-              <div>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 font-mono text-sm font-bold text-white">
-                  {item.step}
-                </div>
-                <h3 className="mt-4 text-base font-bold text-slate-900 dark:text-white">{item.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">{item.desc}</p>
-              </div>
-              <pre className="mt-5 overflow-x-auto rounded-xl bg-slate-950 px-3.5 py-2.5 font-mono text-[11px] text-emerald-300 dark:bg-obsidian">
-                {item.code}
-              </pre>
-            </div>
+              {p}
+            </span>
           ))}
         </div>
       </section>
 
-      {/* 3. Real-World Proof in Plain English */}
-      <section className="rounded-3xl border border-slate-200 bg-slate-50/80 p-7 dark:border-borderc dark:bg-surface sm:p-10">
-        <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-            Proven on 30 real-world AI agent workflows
+      {/* 3. Editorial Bento Feature Grid */}
+      <section className="space-y-8">
+        <div className="max-w-2xl">
+          <div className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+            Built for Real Migrations
+          </div>
+          <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-zinc-950 dark:text-white sm:text-3xl">
+            Everything you need to cut costs without silent breakages
           </h2>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            We tested Cali across 30 real enterprise domains—from payments and healthcare to Kubernetes and airlines.
-          </p>
         </div>
 
-        <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2">
-          <div className="rounded-2xl border border-emerald-200 bg-white p-6 dark:border-emerald-500/30 dark:bg-obsidian/70">
-            <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-              Safe 95% Cost Cut
-            </span>
-            <h3 className="mt-3 text-lg font-bold text-slate-900 dark:text-white">
-              GPT-6.2-Sol → GPT-6-Luna
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-              Same model family, <strong>20× cheaper</strong>. Cali verified it behaved identically on{" "}
-              <strong className="text-slate-900 dark:text-white">28 out of 30 apps</strong>, finding only 2 edge-case
-              bugs to fix before switching.
-            </p>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+          {/* Card 1: Zero False Alarms */}
+          <div className="cali-card flex flex-col justify-between p-6 md:col-span-7">
+            <div className="space-y-2">
+              <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
+                <ShieldCheck className="h-4 w-4" />
+              </div>
+              <h3 className="text-lg font-bold text-zinc-950 dark:text-white">
+                Zero false alarms—not noisy AI-judge vibes
+              </h3>
+              <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                Every suspected regression is automatically re-tested side by side with paired McNemar &amp; BH-FDR
+                statistical confirmation. One-off model hiccups are discarded automatically.
+              </p>
+            </div>
+            <div className="mt-6 grid grid-cols-3 gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/80 p-4 dark:border-zinc-800 dark:bg-obsidian">
+              <div>
+                <div className="font-mono text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">0.0000</div>
+                <div className="mt-0.5 text-[11px] text-zinc-500">Empirical Null-FDR</div>
+              </div>
+              <div>
+                <div className="font-mono text-2xl font-extrabold text-zinc-950 dark:text-white">545</div>
+                <div className="mt-0.5 text-[11px] text-zinc-500">Live null checks</div>
+              </div>
+              <div>
+                <div className="font-mono text-2xl font-extrabold text-blue-600 dark:text-blue-400">88%</div>
+                <div className="mt-0.5 text-[11px] text-zinc-500">Tokens saved vs K=50</div>
+              </div>
+            </div>
           </div>
 
-          <div className="rounded-2xl border border-amber-200 bg-white p-6 dark:border-amber-500/30 dark:bg-obsidian/70">
-            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-              10× More Hidden Bugs
-            </span>
-            <h3 className="mt-3 text-lg font-bold text-slate-900 dark:text-white">
-              GPT-4.1 → GPT-6-Luna
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-              Switching from an older model family broke{" "}
-              <strong className="text-slate-900 dark:text-white">18 out of 30 apps</strong> (21+ verified bugs)—catching{" "}
-              <strong>5× more real bugs</strong> than static tests, with <strong>zero false alarms</strong>.
-            </p>
+          {/* Card 2: 1-Line Capture */}
+          <div className="cali-card flex flex-col justify-between p-6 md:col-span-5">
+            <div className="space-y-2">
+              <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
+                <Code2 className="h-4 w-4" />
+              </div>
+              <h3 className="text-lg font-bold text-zinc-950 dark:text-white">Connect in 1 line</h3>
+              <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                Wrap your existing SDK client, or import an MCP schema, OpenAPI spec, or staging JSONL trace.
+              </p>
+            </div>
+            <pre className="mt-5 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-[11.5px] leading-relaxed text-zinc-200">
+              <span className="text-blue-400">import</span> openai, cali{"\n"}
+              client = cali.<span className="text-emerald-400">wrap</span>(openai.OpenAI()){"\n"}
+              <span className="text-zinc-500"># Records tools &amp; seeds to cali.yaml</span>
+            </pre>
           </div>
-        </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-6 text-xs font-semibold">
-          <button
-            onClick={() => onNavigate("examples")}
-            className="text-indigo-600 hover:underline dark:text-indigo-300"
-          >
-            Browse all real bug examples →
-          </button>
-          <button
-            onClick={() => onNavigate("research")}
-            className="text-slate-600 hover:underline dark:text-slate-300"
-          >
-            Read the full statistical paper &amp; tables →
-          </button>
+          {/* Card 3: 6 Surfaces */}
+          <div className="cali-card flex flex-col justify-between p-6 md:col-span-5">
+            <div className="space-y-2">
+              <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-500/15 dark:text-purple-400">
+                <Layers className="h-4 w-4" />
+              </div>
+              <h3 className="text-lg font-bold text-zinc-950 dark:text-white">Finds bugs static evals miss</h3>
+              <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                Probes 6 failure surfaces with zero extra LLM generator cost—catching bugs invisible to standard benchmarks.
+              </p>
+            </div>
+            <div className="mt-5 flex flex-wrap gap-1.5">
+              {[
+                "Confusing Tool Pairs",
+                "Messy Tool JSON",
+                "Warm Prefix Cache",
+                "Tight Token Cliff",
+                "Legacy CoT Prompt",
+                "Urgency Pressure",
+              ].map((s) => (
+                <span
+                  key={s}
+                  className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-700 dark:border-zinc-800 dark:bg-obsidian dark:text-zinc-300"
+                >
+                  {s}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* Card 4: 30-Domain Empirical Scorecard */}
+          <div className="cali-card flex flex-col justify-between p-6 md:col-span-7">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="space-y-1">
+                <h3 className="text-lg font-bold text-zinc-950 dark:text-white">
+                  Proven across 30 unseen enterprise workflows
+                </h3>
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                  Real live API results on the SHA-256 sealed MigBench-v1 hold-out benchmark.
+                </p>
+              </div>
+              <button
+                onClick={() => onNavigate("research")}
+                className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+              >
+                Full paper →
+              </button>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-500/25 dark:bg-emerald-950/15">
+                <div className="flex items-center justify-between text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                  <span>GPT-6.2-Sol → GPT-6-Luna</span>
+                  <span className="font-mono">20× cheaper</span>
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  <strong className="text-zinc-950 dark:text-white">28/30 apps clean</strong> at 93.9% coverage—only 2
+                  edge cases to patch for a 95% API bill cut.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-4 dark:border-amber-500/25 dark:bg-amber-950/15">
+                <div className="flex items-center justify-between text-xs font-bold text-amber-800 dark:text-amber-300">
+                  <span>GPT-4.1 → GPT-6-Luna</span>
+                  <span className="font-mono">5.25× lift</span>
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  <strong className="text-zinc-950 dark:text-white">18/30 apps broke</strong> (21+ verified bugs)—10×
+                  higher drift than same-generation upgrades (p = 0.0005).
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 5: CI Exports */}
+          <div className="cali-card flex items-start gap-4 p-6 md:col-span-6">
+            <div className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+              <GitBranch className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-zinc-950 dark:text-white">Drop-in CI &amp; Test Exporters</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                Minimize bloated multi-turn traces with prefix-locked <code className="font-mono text-xs">ddmin</code>{" "}
+                and export permanent tests directly to <strong>Pytest</strong>, <strong>Promptfoo</strong>,{" "}
+                <strong>Inspect AI</strong>, standalone <strong>HTML</strong>, or our <strong>GitHub Action</strong>.
+              </p>
+            </div>
+          </div>
+
+          {/* Card 6: Privacy */}
+          <div className="cali-card flex items-start gap-4 p-6 md:col-span-6">
+            <div className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+              <Lock className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-zinc-950 dark:text-white">Zero Backend · Cryptographic Proof</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                Every sweep emits a SHA-256 signed <code className="font-mono text-xs">.calidiff.json</code>{" "}
+                certificate verifiable in CI or right in this browser—zero accounts, zero cloud storage, zero telemetry.
+              </p>
+            </div>
+          </div>
         </div>
       </section>
 
       {/* 4. Interactive Savings Calculator */}
-      <RoiCalculator />
+      <RoiCalculator onLaunchStudio={() => onNavigate("studio")} />
 
-      {/* 5. Plain-English FAQ */}
-      <section className="mx-auto max-w-3xl space-y-5">
+      {/* 5. Clean Accordion FAQ */}
+      <section className="mx-auto max-w-3xl space-y-6">
         <div className="text-center">
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Common Questions</h2>
+          <h2 className="text-2xl font-extrabold tracking-tight text-zinc-950 dark:text-white sm:text-3xl">
+            Frequently asked questions
+          </h2>
         </div>
-        <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:divide-borderc dark:border-borderc dark:bg-surface dark:shadow-none">
+        <div className="cali-card divide-y divide-zinc-200/80 overflow-hidden dark:divide-zinc-800/80">
           {FAQS.map((item, idx) => {
             const open = openFaq === idx;
             return (
               <div key={item.q}>
                 <button
                   onClick={() => setOpenFaq(open ? null : idx)}
-                  className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-sm font-semibold text-slate-900 transition hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-elevated/50"
+                  className="flex w-full items-center justify-between gap-4 px-6 py-4 text-left text-sm font-semibold text-zinc-950 transition hover:bg-zinc-50 dark:text-zinc-100 dark:hover:bg-zinc-900/60"
                 >
                   <span>{item.q}</span>
                   <ChevronDown
-                    className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`}
+                    className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-200 ${
+                      open ? "rotate-180 text-zinc-900 dark:text-white" : ""
+                    }`}
                   />
                 </button>
                 {open && (
-                  <div className="px-5 pb-4 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                  <div className="px-6 pb-5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                     {item.a}
                   </div>
                 )}
@@ -301,27 +482,30 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* 6. Simple Final CTA */}
-      <section className="rounded-3xl bg-indigo-600 p-8 text-center text-white shadow-xl shadow-indigo-600/15 dark:bg-gradient-to-r dark:from-indigo-950 dark:to-slate-900 dark:ring-1 dark:ring-indigo-500/30 sm:p-10">
-        <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
-          Ready to test your next AI model switch?
-        </h2>
-        <p className="mx-auto mt-2 max-w-xl text-sm text-indigo-100 dark:text-slate-300">
-          Try the interactive demo right in your browser—no sign-up or API key required.
-        </p>
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-          <button
-            onClick={() => onNavigate("studio")}
-            className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-50"
-          >
-            <Play className="h-4 w-4" /> Try Instant Demo
-          </button>
-          <button
-            onClick={() => onNavigate("how-it-works")}
-            className="inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/20"
-          >
-            <Terminal className="h-4 w-4" /> Install CLI &amp; GitHub Action
-          </button>
+      {/* 6. Crisp High-Contrast Final CTA */}
+      <section className="relative overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-950 p-8 text-center text-white shadow-2xl sm:p-12">
+        <div className="bg-dot-grid pointer-events-none absolute inset-0 opacity-40" />
+        <div className="relative mx-auto max-w-xl space-y-4">
+          <h2 className="text-2xl font-extrabold tracking-tight sm:text-4xl">
+            Ship your next model switch with proof.
+          </h2>
+          <p className="text-sm text-zinc-400 sm:text-base">
+            Run an instant side-by-side demo right in your browser—or install the CLI in 10 seconds.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              onClick={() => onNavigate("studio")}
+              className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-semibold text-zinc-950 shadow-sm transition hover:bg-zinc-200"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" /> Launch Live Studio
+            </button>
+            <button
+              onClick={() => onNavigate("how-it-works")}
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-5 py-3 text-sm font-semibold text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
+            >
+              <Terminal className="h-4 w-4" /> CLI &amp; GitHub Action Setup
+            </button>
+          </div>
         </div>
       </section>
     </div>
