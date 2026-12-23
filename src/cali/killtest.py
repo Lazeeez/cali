@@ -81,7 +81,11 @@ def verify_benchmark_manifest(benchmark_dir: Path) -> list[Contract]:
             fpath = benchmark_dir / fname
             if not fpath.exists():
                 raise FileNotFoundError(f"Sealed benchmark contract missing: {fpath}")
-            actual_sha = hashlib.sha256(fpath.read_bytes()).hexdigest()
+            raw = fpath.read_bytes()
+            actual_sha = hashlib.sha256(raw).hexdigest()
+            if actual_sha != expected_sha:
+                # Git on Windows may check text files out with CRLF; the seal is over the LF bytes in Git.
+                actual_sha = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
             if actual_sha != expected_sha:
                 raise ValueError(
                     f"SHA-256 mismatch for {fname}: expected {expected_sha}, got {actual_sha}"

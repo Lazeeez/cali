@@ -33,7 +33,7 @@ def test_demo_verify_diff_html_export_and_tamper_detection_e2e(tmp_path: Path) -
     # CLI verify passes on untampered certificate
     ver_ok = runner.invoke(app, ["verify", str(cert_path)])
     assert ver_ok.exit_code == 0, ver_ok.output
-    assert "VERIFIED" in ver_ok.output
+    assert "HASH VERIFIED" in ver_ok.output
 
     # CLI diff displays confirmed counterexamples cleanly
     diff_res = runner.invoke(app, ["diff", str(cert_path)])

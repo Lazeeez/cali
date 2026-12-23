@@ -25,6 +25,7 @@ One-Shot-LLM & \$1.78 & 15 & 0 & 16 & 8.96 & \$1.94 & 1 & 0.52 & 43.5\% \\
 \small
 \caption{RQ2 real-world Null-FDR calibration (\texttt{gpt-6-luna} == \texttt{gpt-6-luna}) on all 30 sealed \textsc{MigBench-v1 Test} contracts.}
 \label{tab:rq2-null-fdr}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{lr}
 \toprule
 \textbf{Metric} & \textbf{Observed Value} \\
@@ -32,12 +33,12 @@ One-Shot-LLM & \$1.78 & 15 & 0 & 16 & 8.96 & \$1.94 & 1 & 0.52 & 43.5\% \\
 Sealed Unseen Contracts Tested & 30 \\
 Total Stage-1 Paired Evaluations & 545 \\
 Naive $n=1$ False Alarms & 6 (1.10\%) \\
-\textbf{Cali Confirmed False Positives} & \textbf{0} (FDR = 0.0000) \\
+\textbf{Cali Confirmed False Positives} & \textbf{0} (0 of 30 contracts; 95\% upper bound 9.5\%) \\
 0/4 Early Futility Aborts & 4 / 6 \\
 Confirmation Token Savings vs. Fixed $K=50$ & \textbf{88.0\%} \\
 Total API Spend & \$0.1128 \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table}
 
 \begin{table}[t]
@@ -45,11 +46,12 @@ Total API Spend & \$0.1128 \\
 \small
 \caption{RQ4 coarse-to-fine prefix-locked \texttt{ddmin} counterexample minimization on Regime 1 (\texttt{gpt-4.1} $\to$ \texttt{gpt-6-luna}, 30 sealed contracts).}
 \label{tab:rq4-ddmin-test30}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{lrrrr}
 \toprule
 \textbf{Method} & \textbf{Shrunk} & \textbf{Mean Red.\%} & \textbf{Reconfirmed\%} & \textbf{Shrink Tokens} \\
 \midrule
 Cali & 11 & 6.6\% & 90.9\% & 54,600 \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table}

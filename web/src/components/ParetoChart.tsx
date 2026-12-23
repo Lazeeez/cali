@@ -33,7 +33,7 @@ export const ParetoChart: React.FC<ParetoChartProps> = ({
   const paretoPts: Array<{ name: string; cost: number; risk: number }> = [
     { name: cert.base_model.name, cost: cert.base_model.usd_per_1k_tasks, risk: 0 },
     ...cert.candidates
-      .filter((c) => c.pareto_optimal)
+      .filter((c) => c.pareto_optimal && c.verdict !== "INCONCLUSIVE")
       .map((c) => ({
         name: c.candidate_name,
         cost: c.usd_per_1k_tasks,
@@ -47,6 +47,7 @@ export const ParetoChart: React.FC<ParetoChartProps> = ({
 
   const verdictColor = (c: CandidateSweepResult): string => {
     if (c.confirmed_regression_count > 0) return "#e11d48";
+    if (c.verdict === "INCONCLUSIVE") return "#71717a";
     if (c.pareto_optimal) return "#10b981";
     return "#d97706";
   };

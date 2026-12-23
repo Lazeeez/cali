@@ -3,7 +3,7 @@ import { ArrowUpRight, BarChart3, BookOpen, Check, CheckCircle2, Copy, ShieldChe
 import { useObservatoryData } from "../data/useObservatoryData";
 
 const BIBTEX = `@inproceedings{manekar2026cali,
-  title     = {Cali: Coverage-Guided Differential Migration and Quantization Fuzzing for Tool-Calling AI Agents},
+  title     = {Cali: Coverage-Guided Differential Migration Fuzzing for Tool-Calling AI Agents},
   author    = {Manekar, Lajat},
   year      = {2026},
   note      = {MigBench-v1 Sealed Benchmark and Open-Source Artifact: https://github.com/Lazeeez/cali}
@@ -43,13 +43,13 @@ export const ResearchPage: React.FC = () => {
           <div className="max-w-3xl space-y-4">
             <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-semibold text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
               <BookOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-              Pre-Registered Evaluation · MigBench-v1 Hold-Out Test (30 Unseen Domains)
+              MigBench-v1 Hold-Out Test (30 Domains)
             </div>
             <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-zinc-950 dark:text-white sm:text-4xl">
-              Cali: Coverage-Guided Differential Migration &amp; Quantization Fuzzing for Tool-Calling Agents
+              Cali: Coverage-Guided Differential Migration Fuzzing for Tool-Calling Agents
             </h1>
             <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-              We evaluate 5 matched-budget methods across 30 cryptographically sealed unseen enterprise MCP contracts
+              We evaluate 5 matched-budget methods across 30 held-out enterprise MCP contracts
               (120 deterministic multi-turn seeds) under two live cloud regimes plus a 30-contract live Null-FDR
               calibration study—uncovering a{" "}
               <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
@@ -57,12 +57,12 @@ export const ResearchPage: React.FC = () => {
               </strong>
               ,{" "}
               <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
-                5.25× lift over static/random baselines (Wilcoxon p = 0.0005)
+                5.25× lift over static/random baselines for the prose-only variant (Holm-adjusted p = 0.0052)
               </strong>
               ,{" "}
-              <strong className="font-semibold text-zinc-900 dark:text-zinc-100">0.0000 Empirical Null-FDR</strong>{" "}
-              across 545 live checks, and a novel 10/10 reproducible <em>Legacy CoT Tool-Paralysis</em> failure mode (p
-              = 0.0339).
+              <strong className="font-semibold text-zinc-900 dark:text-zinc-100">0 of 30 contracts with a false positive</strong>{" "}
+              (95% upper bound 9.5%), and a reproducible <em>Legacy CoT Tool-Paralysis</em> failure mode. The lead over
+              one-shot LLM-generated tests is not significant (p = 0.35), and no quantized models have been tested yet.
             </p>
           </div>
 
@@ -98,10 +98,10 @@ export const ResearchPage: React.FC = () => {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <div className="cali-card p-5">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                <ShieldCheck className="h-4 w-4" /> Empirical Null-FDR
+                <ShieldCheck className="h-4 w-4" /> Contracts With a False Alarm
               </div>
               <div className="mt-2 font-mono text-3xl font-extrabold text-emerald-600 dark:text-emerald-400">
-                {data.rq2_null_fdr.cali_empirical_fdr.toFixed(4)}
+                0 / {data.rq2_null_fdr.contracts_tested}
               </div>
               <div className="mt-1 text-[11px] text-zinc-500">
                 0 confirmed FP across {data.rq2_null_fdr.total_stage1_cases} live evaluations
@@ -227,7 +227,7 @@ export const ResearchPage: React.FC = () => {
           {activeRegime.pairwise.length > 0 && (
             <div className="pt-2">
               <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                Exact Paired Statistical Tests (Two-Sided Wilcoxon Signed-Rank &amp; 10,000-Resample Bootstrap 95% CI)
+                Paired Tests (Two-Sided Wilcoxon With Holm Correction &amp; Bootstrap 95% CI)
               </h3>
               <div className="overflow-x-auto rounded-xl border border-zinc-200/90 dark:border-zinc-800">
                 <table className="w-full text-left font-mono text-xs">
@@ -239,6 +239,7 @@ export const ResearchPage: React.FC = () => {
                       <th className="px-3.5 py-2.5 text-right">Mean Diff</th>
                       <th className="px-3.5 py-2.5 text-right">95% Bootstrap CI</th>
                       <th className="px-3.5 py-2.5 text-right">Wilcoxon p</th>
+                      <th className="px-3.5 py-2.5 text-right">Holm-adjusted p</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-100 bg-white dark:divide-zinc-800/70 dark:bg-obsidian/60">
@@ -269,13 +270,14 @@ export const ResearchPage: React.FC = () => {
                           {p.ci95_low.toFixed(3)}, {p.ci95_high >= 0 ? "+" : ""}
                           {p.ci95_high.toFixed(3)}]
                         </td>
+                        <td className="px-3.5 py-2.5 text-right text-zinc-500">{p.wilcoxon_p.toFixed(4)}</td>
                         <td
                           className={`px-3.5 py-2.5 text-right font-bold ${
-                            p.wilcoxon_p < 0.05 ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-500"
+                            p.holm_p < 0.05 ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-500"
                           }`}
                         >
-                          {p.wilcoxon_p.toFixed(4)}
-                          {p.wilcoxon_p < 0.05 ? " *" : ""}
+                          {p.holm_p.toFixed(4)}
+                          {p.holm_p < 0.05 ? " *" : ""}
                         </td>
                       </tr>
                     ))}

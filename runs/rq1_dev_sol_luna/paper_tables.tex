@@ -1,0 +1,17 @@
+\begin{table}[t]
+\centering
+\small
+\caption{Matched-budget RQ1 evaluation (gpt-6.2-sol $\to$ gpt-6-luna, 10 contracts, 45,000 tokens/contract).}
+\label{tab:rq1-main}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Method} & \textbf{Tokens} & \textbf{USD} & \textbf{Prose} & \textbf{Non-Prose} & \textbf{Total} & \textbf{Bugs/100k} \\
+\midrule
+Static-Eval & 73,072 & \$0.10 & 1 & 0 & 1 & 1.37 \\
+Random-Schema & 420,547 & \$0.56 & 3 & 0 & 3 & 0.71 \\
+One-Shot-LLM & 355,152 & \$0.74 & 2 & 0 & 2 & 0.56 \\
+Allfather-Tier1 & 425,900 & \$0.53 & 4 & 1 & 5 & 1.17 \\
+\textbf{Allfather-Hybrid} & 410,408 & \$0.48 & 0 & 2 & 2 & 0.49 \\
+\bottomrule
+\end{tabular}
+\end{table}

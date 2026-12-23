@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -156,3 +157,26 @@ def test_paper_analyzer_computes_pairwise_stats_and_latex() -> None:
     assert r"\label{tab:rq1-combined}" in tex
     assert r"\label{tab:rq2-null-fdr}" in tex
     assert r"\label{tab:rq4-ddmin-test30}" in tex
+
+
+def test_holm_adjustment_counts_mirrored_pairs_once() -> None:
+    mod = _load_analyzer()
+    rows = [
+        {"metric": "total", "reference": "A", "baseline": "B", "wilcoxon_p": 0.01},
+        {"metric": "total", "reference": "B", "baseline": "A", "wilcoxon_p": 0.01},
+        {"metric": "total", "reference": "A", "baseline": "C", "wilcoxon_p": 0.02},
+        {"metric": "other", "reference": "A", "baseline": "C", "wilcoxon_p": 0.90},
+    ]
+    assert mod.holm_adjusted(rows) == [0.03, 0.03, 0.04, 0.9]
+    assert abs(mod.zero_event_upper_bound(30) - 0.095) < 0.001
+
+
+def test_published_tables_match_the_raw_runs(tmp_path) -> None:
+    """The committed tables must be exactly what the committed raw results give."""
+    for folder in ("runs", "benchmarks"):
+        shutil.copytree(REPO_ROOT / folder, tmp_path / folder)
+    for folder in ("docs", "web/src/data"):
+        (tmp_path / folder).mkdir(parents=True)
+    _load_analyzer().generate_all_artifacts(tmp_path)
+    for name in ("docs/paper_tables_combined.tex", "docs/research_findings.md", "web/src/data/observatoryData.json"):
+        assert (tmp_path / name).read_text(encoding="utf-8") == (REPO_ROOT / name).read_text(encoding="utf-8"), name

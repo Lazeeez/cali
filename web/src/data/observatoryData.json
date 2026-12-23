@@ -792,7 +792,8 @@
           "mean_diff": 0.5667,
           "ci95_low": 0.3333,
           "ci95_high": 0.8,
-          "wilcoxon_p": 0.000476
+          "wilcoxon_p": 0.000476,
+          "holm_p": 0.0052
         },
         {
           "metric": "total_bugs",
@@ -804,7 +805,8 @@
           "mean_diff": 0.5667,
           "ci95_low": 0.3333,
           "ci95_high": 0.8333,
-          "wilcoxon_p": 0.000476
+          "wilcoxon_p": 0.000476,
+          "holm_p": 0.0052
         },
         {
           "metric": "total_bugs",
@@ -816,7 +818,8 @@
           "mean_diff": 0.1667,
           "ci95_low": -0.1667,
           "ci95_high": 0.5333,
-          "wilcoxon_p": 0.347515
+          "wilcoxon_p": 0.347515,
+          "holm_p": 0.5194
         },
         {
           "metric": "total_bugs",
@@ -828,7 +831,8 @@
           "mean_diff": 0.3333,
           "ci95_low": 0.1,
           "ci95_high": 0.5333,
-          "wilcoxon_p": 0.007526
+          "wilcoxon_p": 0.007526,
+          "holm_p": 0.0677
         },
         {
           "metric": "total_bugs",
@@ -840,7 +844,8 @@
           "mean_diff": 0.2333,
           "ci95_low": 0.0,
           "ci95_high": 0.4667,
-          "wilcoxon_p": 0.070182
+          "wilcoxon_p": 0.070182,
+          "holm_p": 0.2807
         },
         {
           "metric": "total_bugs",
@@ -852,7 +857,8 @@
           "mean_diff": 0.2333,
           "ci95_low": 0.0,
           "ci95_high": 0.4667,
-          "wilcoxon_p": 0.070182
+          "wilcoxon_p": 0.070182,
+          "holm_p": 0.2807
         },
         {
           "metric": "total_bugs",
@@ -864,7 +870,8 @@
           "mean_diff": -0.1667,
           "ci95_low": -0.4333,
           "ci95_high": 0.1333,
-          "wilcoxon_p": 0.259712
+          "wilcoxon_p": 0.259712,
+          "holm_p": 0.5194
         },
         {
           "metric": "total_bugs",
@@ -876,7 +883,8 @@
           "mean_diff": -0.3333,
           "ci95_low": -0.5333,
           "ci95_high": -0.1,
-          "wilcoxon_p": 0.007526
+          "wilcoxon_p": 0.007526,
+          "holm_p": 0.0677
         },
         {
           "metric": "non_prose_bugs",
@@ -888,7 +896,8 @@
           "mean_diff": 0.2,
           "ci95_low": 0.0333,
           "ci95_high": 0.4,
-          "wilcoxon_p": 0.033895
+          "wilcoxon_p": 0.033895,
+          "holm_p": 0.2712
         },
         {
           "metric": "non_prose_bugs",
@@ -900,7 +909,8 @@
           "mean_diff": 0.2,
           "ci95_low": 0.0333,
           "ci95_high": 0.4,
-          "wilcoxon_p": 0.033895
+          "wilcoxon_p": 0.033895,
+          "holm_p": 0.2712
         },
         {
           "metric": "non_prose_bugs",
@@ -912,7 +922,8 @@
           "mean_diff": 0.2,
           "ci95_low": 0.0333,
           "ci95_high": 0.4,
-          "wilcoxon_p": 0.033895
+          "wilcoxon_p": 0.033895,
+          "holm_p": 0.2712
         },
         {
           "metric": "non_prose_bugs",
@@ -924,7 +935,8 @@
           "mean_diff": 0.2,
           "ci95_low": 0.0333,
           "ci95_high": 0.4,
-          "wilcoxon_p": 0.033895
+          "wilcoxon_p": 0.033895,
+          "holm_p": 0.2712
         }
       ],
       "contracts_flagged_count": {
@@ -4175,7 +4187,8 @@
           "mean_diff": 0.0333,
           "ci95_low": -0.0667,
           "ci95_high": 0.1667,
-          "wilcoxon_p": 0.563703
+          "wilcoxon_p": 0.563703,
+          "holm_p": 1.0
         },
         {
           "metric": "total_bugs",
@@ -4187,7 +4200,8 @@
           "mean_diff": 0.0333,
           "ci95_low": -0.0667,
           "ci95_high": 0.1667,
-          "wilcoxon_p": 0.563703
+          "wilcoxon_p": 0.563703,
+          "holm_p": 1.0
         },
         {
           "metric": "total_bugs",
@@ -4199,7 +4213,8 @@
           "mean_diff": 0.0333,
           "ci95_low": -0.0667,
           "ci95_high": 0.1667,
-          "wilcoxon_p": 0.563703
+          "wilcoxon_p": 0.563703,
+          "holm_p": 1.0
         },
         {
           "metric": "total_bugs",
@@ -4211,7 +4226,8 @@
           "mean_diff": 0.0667,
           "ci95_low": 0.0,
           "ci95_high": 0.1667,
-          "wilcoxon_p": 0.157299
+          "wilcoxon_p": 0.157299,
+          "holm_p": 1.0
         },
         {
           "metric": "total_bugs",
@@ -4223,7 +4239,8 @@
           "mean_diff": -0.0333,
           "ci95_low": -0.1,
           "ci95_high": 0.0,
-          "wilcoxon_p": 0.317311
+          "wilcoxon_p": 0.317311,
+          "holm_p": 1.0
         },
         {
           "metric": "total_bugs",
@@ -4235,7 +4252,8 @@
           "mean_diff": -0.0333,
           "ci95_low": -0.1,
           "ci95_high": 0.0,
-          "wilcoxon_p": 0.317311
+          "wilcoxon_p": 0.317311,
+          "holm_p": 1.0
         },
         {
           "metric": "total_bugs",
@@ -4247,7 +4265,8 @@
           "mean_diff": -0.0333,
           "ci95_low": -0.1,
           "ci95_high": 0.0,
-          "wilcoxon_p": 0.317311
+          "wilcoxon_p": 0.317311,
+          "holm_p": 1.0
         },
         {
           "metric": "total_bugs",
@@ -4259,7 +4278,8 @@
           "mean_diff": -0.0667,
           "ci95_low": -0.1667,
           "ci95_high": 0.0,
-          "wilcoxon_p": 0.157299
+          "wilcoxon_p": 0.157299,
+          "holm_p": 1.0
         },
         {
           "metric": "non_prose_bugs",
@@ -4271,7 +4291,8 @@
           "mean_diff": 0.0,
           "ci95_low": 0.0,
           "ci95_high": 0.0,
-          "wilcoxon_p": 1.0
+          "wilcoxon_p": 1.0,
+          "holm_p": 1.0
         },
         {
           "metric": "non_prose_bugs",
@@ -4283,7 +4304,8 @@
           "mean_diff": 0.0,
           "ci95_low": 0.0,
           "ci95_high": 0.0,
-          "wilcoxon_p": 1.0
+          "wilcoxon_p": 1.0,
+          "holm_p": 1.0
         },
         {
           "metric": "non_prose_bugs",
@@ -4295,7 +4317,8 @@
           "mean_diff": 0.0,
           "ci95_low": 0.0,
           "ci95_high": 0.0,
-          "wilcoxon_p": 1.0
+          "wilcoxon_p": 1.0,
+          "holm_p": 1.0
         },
         {
           "metric": "non_prose_bugs",
@@ -4307,7 +4330,8 @@
           "mean_diff": 0.0,
           "ci95_low": 0.0,
           "ci95_high": 0.0,
-          "wilcoxon_p": 1.0
+          "wilcoxon_p": 1.0,
+          "holm_p": 1.0
         }
       ],
       "contracts_flagged_count": {

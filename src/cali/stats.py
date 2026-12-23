@@ -128,6 +128,11 @@ def confirm_from_paired_outcomes(
     )
 
 
+def combine_two_looks(first_look_p: float, second_look_p: float) -> float:
+    """Valid p-value when a second, larger look may be taken depending on the first (Bonferroni over 2 looks)."""
+    return min(1.0, 2.0 * min(first_look_p, second_look_p))
+
+
 def apply_bh_fdr(
     results: list[ConfirmationResult],
     *,

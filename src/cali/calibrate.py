@@ -75,7 +75,7 @@ def seal_benchmark_manifest(benchmark_dir: str | Path, *, benchmark_name: str | 
     manifest = {
         "benchmark": benchmark_name or bdir.name,
         "contract_count": len(files),
-        "contracts": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
+        "contracts": {p.name: hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest() for p in files},
     }
     out = bdir / "manifest.sha256.json"
     out.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

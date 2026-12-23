@@ -1,17 +1,21 @@
-"""Multi-Candidate Hybrid Pareto Sweeper (`cali sweep`) & Signed `.calidiff.json` Certificates."""
+"""Multi-Candidate Hybrid Pareto Sweeper (`cali sweep`) & hash-sealed, optionally signed certificates."""
 
 from __future__ import annotations
 
+import base64
 import copy
 import hashlib
 import json
 import random
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from cali.contract import Contract, TestInput, preflight_lint
 from cali.coverage import CoverageTracker
@@ -30,10 +34,22 @@ from cali.stats import (
     ConfirmationResult,
     ContractEProcess,
     apply_bh_fdr,
+    combine_two_looks,
     confirm_from_paired_outcomes,
     minimum_detectable_rate,
     upper_confidence_bound,
 )
+
+VERDICT_REGRESSIONS = "REGRESSIONS_DETECTED"
+VERDICT_INCONCLUSIVE = "INCONCLUSIVE"
+VERDICT_SAFE = "SAFE_RECOMMENDED"
+VERDICT_PASS = "PASS_WITH_UCB"
+CLEAN_VERDICTS = (VERDICT_SAFE, VERDICT_PASS)
+
+# Minimum evidence before "no confirmed regression" may be reported as a pass.
+MIN_VALID_CASES = 10
+MIN_COVERAGE_PCT = 60.0
+MAX_API_ERROR_RATE = 0.10
 
 
 @dataclass
@@ -60,17 +76,61 @@ class CandidateSweepResult:
     mde_80pct: float
     e_process_max: float
     e_process_rejected: bool
+    valid_cases: int = 0
+    confirmation_errors: int = 0
+    unresolved_suspects: int = 0
+    unconfirmed_suspects: list[dict[str, Any]] = field(default_factory=list)
     pareto_optimal: bool = False
-    verdict: str = "PASS_WITH_UCB"
+    verdict: str = VERDICT_INCONCLUSIVE
+    verdict_reasons: list[str] = field(default_factory=list)
     counterexamples: list[dict[str, Any]] = field(default_factory=list)
 
 
-def _compute_pareto_flags(candidates: list[CandidateSweepResult]) -> None:
-    """Mark candidates that are Pareto-optimal on (confirmed_regression_count, usd_per_1k_tasks, p95_latency_ms)."""
-    for i, ci in enumerate(candidates):
+def _insufficient_evidence(c: CandidateSweepResult, *, min_valid_cases: int, min_coverage_pct: float) -> list[str]:
+    """Reasons why "no confirmed regression" must not be read as a pass."""
+    reasons: list[str] = []
+    if c.valid_cases < min_valid_cases:
+        reasons.append(
+            f"only {c.valid_cases} case(s) ran without errors and passed on the base model; "
+            f"at least {min_valid_cases} are required"
+        )
+    if c.coverage_pct < min_coverage_pct:
+        reasons.append(f"coverage is {c.coverage_pct:.1f}%; at least {min_coverage_pct:.1f}% is required")
+    if c.stage1_cases_run and c.api_errors / c.stage1_cases_run > MAX_API_ERROR_RATE:
+        reasons.append(f"{c.api_errors} of {c.stage1_cases_run} cases failed with API errors")
+    if c.unresolved_suspects:
+        reasons.append(
+            f"{c.unresolved_suspects} suspected regression(s) could not be fully re-tested (budget or API errors)"
+        )
+    return reasons
+
+
+def _assign_verdicts(
+    candidates: list[CandidateSweepResult],
+    *,
+    min_valid_cases: int = MIN_VALID_CASES,
+    min_coverage_pct: float = MIN_COVERAGE_PCT,
+) -> None:
+    """Set verdicts, then mark Pareto-optimal candidates on (confirmed regressions, cost, p95 latency).
+
+    Inconclusive candidates never enter the Pareto comparison: a model whose calls all fail costs $0 at 0 ms.
+    """
+    for c in candidates:
+        c.pareto_optimal = False
+        if c.confirmed_regression_count > 0:
+            c.verdict = VERDICT_REGRESSIONS
+            c.verdict_reasons = [f"{c.confirmed_regression_count} confirmed regression(s)"]
+            continue
+        c.verdict_reasons = _insufficient_evidence(
+            c, min_valid_cases=min_valid_cases, min_coverage_pct=min_coverage_pct
+        )
+        c.verdict = VERDICT_INCONCLUSIVE if c.verdict_reasons else VERDICT_PASS
+
+    ranked = [c for c in candidates if c.verdict != VERDICT_INCONCLUSIVE]
+    for ci in ranked:
         dominated = False
-        for j, cj in enumerate(candidates):
-            if i == j:
+        for cj in ranked:
+            if ci is cj:
                 continue
             no_worse = (
                 cj.confirmed_regression_count <= ci.confirmed_regression_count
@@ -87,15 +147,55 @@ def _compute_pareto_flags(candidates: list[CandidateSweepResult]) -> None:
                 break
         ci.pareto_optimal = not dominated
 
-    safe = [c for c in candidates if c.confirmed_regression_count == 0 and c.api_errors == 0]
-    best_safe = min(safe, key=lambda c: (c.usd_per_1k_tasks, c.p95_latency_ms)) if safe else None
-    for c in candidates:
-        if c.confirmed_regression_count > 0:
-            c.verdict = "REGRESSIONS_DETECTED"
-        elif best_safe is not None and c.candidate_name == best_safe.candidate_name:
-            c.verdict = "SAFE_RECOMMENDED"
-        else:
-            c.verdict = "PASS_WITH_UCB"
+    clean = [c for c in ranked if c.verdict == VERDICT_PASS]
+    if clean:
+        min(clean, key=lambda c: (c.usd_per_1k_tasks, c.p95_latency_ms)).verdict = VERDICT_SAFE
+
+
+def _run_replicates(
+    n: int,
+    *,
+    test_input: TestInput,
+    contract: Contract,
+    base_backend: ModelBackend,
+    cand_backend: ModelBackend,
+    ledger: TokenLedger,
+    seed_offset: int,
+    start_rep: int,
+    cold_ok: bool,
+    futility_at: int | None,
+) -> tuple[list[tuple[bool, bool]], int, bool]:
+    """Run up to `n` fresh paired replicates. Replicates with an API error are dropped, never scored."""
+    outcomes: list[tuple[bool, bool]] = []
+    errors = 0
+    for i in range(n):
+        if ledger.exhausted():
+            break
+        rep = start_rep + i
+        ra, rb, cold = invoke_pair_billed(
+            test_input,
+            contract,
+            base_backend,
+            cand_backend,
+            ledger,
+            bucket="confirmation",
+            seed=60_000 + rep * 29 + seed_offset,
+            run_warm_setup=(rep == 0),
+        )
+        if rep == 0:
+            cold_ok = cold
+        if ra.error or rb.error:
+            errors += 1
+            if errors >= 3:
+                break
+            continue
+        vp = evaluate_pair(test_input, ra, rb, contract, cold_control_passed_both=cold_ok)
+        a_pass = not check_contract_compliance(test_input, ra, contract)
+        b_pass = not check_contract_compliance(test_input, rb, contract) and vp.kind != VerdictKind.HARD_REGRESSION
+        outcomes.append((a_pass, b_pass))
+        if futility_at and len(outcomes) == futility_at and not any(ap and not bp for ap, bp in outcomes):
+            break
+    return outcomes, errors, cold_ok
 
 
 def run_sweep(
@@ -108,12 +208,20 @@ def run_sweep(
     budget_tokens_per_candidate: int = 50_000,
     max_usd_per_candidate: float = 0.50,
     confirm_k: int = 10,
+    confirm_max_k: int = 30,
     pilot_k: int = 4,
+    min_valid_cases: int = MIN_VALID_CASES,
+    min_coverage_pct: float = MIN_COVERAGE_PCT,
     enable_ddmin: bool = True,
     hybrid_scenarios_n: int = 10,
     rng_seed: int = 42,
 ) -> dict[str, Any]:
-    """Run a multi-candidate hybrid differential sweep and build a signed `.calidiff.json` certificate."""
+    """Run a multi-candidate hybrid differential sweep and build a hash-sealed `.calidiff.json` certificate.
+
+    Suspects that show some regressions in the first `confirm_k` replicates without reaching significance get
+    a second look of up to `confirm_max_k` replicates, which is what makes intermittent failures detectable.
+    Set `confirm_max_k <= confirm_k` for the single-look procedure used in the published study.
+    """
     base_latencies: list[float] = []
     base_costs_per_call: list[float] = []
     base_fps: set[str] = set()
@@ -146,6 +254,7 @@ def run_sweep(
         stage1_cases_run = 0
         stage1_hits = 0
         api_errors = 0
+        informative_cases = 0
         consecutive_errors = 0
         promoted: dict[tuple[str, str], tuple[TestInput, FailureClass, str, ModelResponse, ModelResponse]] = {}
 
@@ -207,6 +316,8 @@ def run_sweep(
 
             verdict = evaluate_pair(test_input, ra, rb, contract, cold_control_passed_both=cold_ok)
             is_hit = verdict.kind == VerdictKind.HARD_REGRESSION and verdict.failure_class is not None
+            # When the base model fails too, the case cannot show whether the candidate regressed.
+            informative_cases += verdict.kind not in (VerdictKind.BOTH_FAIL, VerdictKind.LEAPFROG_IMPROVEMENT)
             tracker.record_execution(test_input.coverage_cell, stage1_hit=is_hit)
             eproc.update(is_hit)
 
@@ -220,40 +331,84 @@ def run_sweep(
 
         raw_conf: list[ConfirmationResult] = []
         meta_by_id: dict[str, tuple[TestInput, FailureClass, str, ModelResponse, ModelResponse]] = {}
+        confirmation_errors = 0
+        unresolved: set[str] = set()
+        looks: list[tuple[str, str, TestInput, list[tuple[bool, bool]], bool, int]] = []
         for (cell_id, fail_str), (t_in, f_cls, detail, ra_s1, rb_s1) in ordered:
             if ledger.exhausted():
-                break
-            outcomes: list[tuple[bool, bool]] = []
-            cached_cold_ok = False
-            for rep in range(confirm_k):
-                if ledger.exhausted():
-                    break
-                ra, rb, cold_ok = invoke_pair_billed(
-                    t_in,
-                    contract,
-                    base_backend,
-                    cand_backend,
-                    ledger,
-                    bucket="confirmation",
-                    seed=60_000 + rep * 29 + len(raw_conf),
-                    run_warm_setup=(rep == 0),
-                )
-                if rep == 0:
-                    cached_cold_ok = cold_ok
-                va = check_contract_compliance(t_in, ra, contract)
-                vb = check_contract_compliance(t_in, rb, contract)
-                vp = evaluate_pair(t_in, ra, rb, contract, cold_control_passed_both=cached_cold_ok)
-                a_pass = len(va) == 0
-                b_pass = (len(vb) == 0) and (vp.kind != VerdictKind.HARD_REGRESSION)
-                outcomes.append((a_pass, b_pass))
-                if len(outcomes) == pilot_k and not any(ap and (not bp) for ap, bp in outcomes):
-                    break
-
-            res = confirm_from_paired_outcomes(t_in.case_id, cell_id, fail_str, outcomes, pilot_k=pilot_k)
-            raw_conf.append(res)
+                unresolved.add(f"{cell_id}|{fail_str}")
+                continue
+            outcomes, errs, cold_ok = _run_replicates(
+                confirm_k,
+                test_input=t_in,
+                contract=contract,
+                base_backend=base_backend,
+                cand_backend=cand_backend,
+                ledger=ledger,
+                seed_offset=len(looks),
+                start_rep=0,
+                cold_ok=False,
+                futility_at=pilot_k,
+            )
+            confirmation_errors += errs
+            looks.append((cell_id, fail_str, t_in, outcomes, cold_ok, confirm_k))
             meta_by_id[t_in.case_id] = (t_in, f_cls, detail, ra_s1, rb_s1)
 
+        first = [
+            confirm_from_paired_outcomes(t.case_id, cell, fail, outs, pilot_k=pilot_k)
+            for cell, fail, t, outs, _, _ in looks
+        ]
+        two_look = confirm_max_k > confirm_k
+        # Most promising suspects first, so a limited budget goes where it can change the verdict.
+        second_pass = sorted(range(len(looks)), key=lambda i: first[i].p_value) if two_look else []
+        final = list(first)
+        for i in second_pass:
+            r1 = first[i]
+            cell, fail, t_in, outs, cold_ok, n_done = looks[i]
+            if r1.n_regressions == 0 or combine_two_looks(r1.p_value, 1.0) * len(looks) <= 0.05:
+                continue
+            more, errs, _ = _run_replicates(
+                confirm_max_k - n_done,
+                test_input=t_in,
+                contract=contract,
+                base_backend=base_backend,
+                cand_backend=cand_backend,
+                ledger=ledger,
+                seed_offset=i,
+                start_rep=n_done,
+                cold_ok=cold_ok,
+                futility_at=None,
+            )
+            confirmation_errors += errs
+            outs.extend(more)
+            final[i] = confirm_from_paired_outcomes(t_in.case_id, cell, fail, outs, pilot_k=pilot_k)
+
+        for i, (r1, r2) in enumerate(zip(first, final, strict=True)):
+            cell, fail, _, outs, _, _ = looks[i]
+            if two_look:
+                r2 = replace(r2, p_value=combine_two_looks(r1.p_value, r2.p_value))
+            raw_conf.append(r2)
+            planned = confirm_max_k if two_look and r1.n_regressions > 0 else confirm_k
+            # Fewer replicates than planned, and not stopped by the 0-in-pilot rule: the question is still open.
+            if not r2.stopped_early_futility and len(outs) < max(pilot_k, int(planned * 0.8)):
+                unresolved.add(f"{cell}|{fail}")
+
         fdr_out = apply_bh_fdr(raw_conf, fdr_alpha=0.05, min_regression_count=3)
+        for cr in fdr_out:
+            if cr.confirmed:
+                unresolved.discard(f"{cr.coverage_cell}|{cr.failure_class}")
+        suspects = [
+            {
+                "coverage_cell": cr.coverage_cell,
+                "failure_class": cr.failure_class,
+                "regressions": cr.n_regressions,
+                "leapfrogs": cr.n_leapfrogs,
+                "replicates": cr.n_replicates,
+                "bh_q_value": round(cr.bh_q_value, 6),
+            }
+            for cr in fdr_out
+            if not cr.confirmed and cr.n_regressions > 0
+        ]
         confirmed_entries: list[dict[str, Any]] = []
         by_class: dict[str, int] = {}
 
@@ -315,6 +470,7 @@ def run_sweep(
 
         p50 = float(np.percentile(cand_latencies, 50)) if cand_latencies else 0.0
         p95 = float(np.percentile(cand_latencies, 95)) if cand_latencies else 0.0
+        valid_cases = informative_cases
         usd_1k = (float(np.mean(cand_costs_per_call)) * 1000.0) if cand_costs_per_call else 0.0
 
         cand_reports.append(
@@ -337,22 +493,34 @@ def run_sweep(
                 confirmed_regression_count=len(confirmed_entries),
                 confirmed_by_class=by_class,
                 confirmed_regression_ucb95=round(
-                    upper_confidence_bound(len(confirmed_entries), stage1_cases_run), 4
+                    upper_confidence_bound(len(confirmed_entries), valid_cases), 4
                 ),
-                regression_rate_ucb95=round(upper_confidence_bound(stage1_hits, stage1_cases_run), 4),
-                mde_80pct=round(minimum_detectable_rate(stage1_cases_run), 4),
+                regression_rate_ucb95=round(upper_confidence_bound(stage1_hits, valid_cases), 4),
+                mde_80pct=round(minimum_detectable_rate(valid_cases), 4),
                 e_process_max=round(eproc.max_e_value, 3),
                 e_process_rejected=eproc.rejected_null,
                 counterexamples=confirmed_entries,
+                valid_cases=valid_cases,
+                confirmation_errors=confirmation_errors,
+                unresolved_suspects=len(unresolved),
+                unconfirmed_suspects=suspects,
             )
         )
 
-    _compute_pareto_flags(cand_reports)
+    _assign_verdicts(cand_reports, min_valid_cases=min_valid_cases, min_coverage_pct=min_coverage_pct)
 
     cert: dict[str, Any] = {
         "schema_version": "calidiff/v1",
         "created_at_utc": datetime.now(UTC).isoformat(),
         "decoding_mode": decoding_mode,
+        "procedure": {
+            "confirm_k": confirm_k,
+            "confirm_max_k": max(confirm_k, confirm_max_k),
+            "pilot_k": pilot_k,
+            "min_valid_cases": min_valid_cases,
+            "min_coverage_pct": min_coverage_pct,
+            "fdr_scope": "per candidate",
+        },
         "contract": {
             "id": contract.id,
             "name": contract.name,
@@ -374,20 +542,97 @@ def run_sweep(
         "candidates": [asdict(c) for c in cand_reports],
     }
 
-    canonical = json.dumps(cert, sort_keys=True, ensure_ascii=False).encode("utf-8")
-    cert["certificate_sha256"] = hashlib.sha256(canonical).hexdigest()
+    cert["certificate_sha256"] = hashlib.sha256(_canonical_bytes(cert)).hexdigest()
     return cert
 
 
+def _canonical_bytes(cert: dict[str, Any]) -> bytes:
+    payload = {k: v for k, v in cert.items() if k not in ("certificate_sha256", "signature")}
+    return json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+
+
 def verify_certificate(cert: dict[str, Any]) -> tuple[bool, str, str]:
-    """Cryptographically verify a `calidiff/v1` certificate's SHA-256 signature."""
+    """Check a certificate's embedded SHA-256.
+
+    This detects accidental or careless edits only: anyone can edit the file and recompute the hash.
+    Use `verify_signature` with a public key you trust to check who produced it.
+    """
     expected = str(cert.get("certificate_sha256") or "")
     if not expected:
         return False, "", ""
-    payload = {k: v for k, v in cert.items() if k != "certificate_sha256"}
-    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
-    computed = hashlib.sha256(canonical).hexdigest()
+    computed = hashlib.sha256(_canonical_bytes(cert)).hexdigest()
     return (computed == expected), expected, computed
+
+
+def generate_keypair() -> tuple[str, str]:
+    """Return a new (private PEM, public PEM) Ed25519 pair for signing certificates."""
+    key = Ed25519PrivateKey.generate()
+    private = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
+    public = key.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    return private.decode("ascii"), public.decode("ascii")
+
+
+def sign_certificate(cert: dict[str, Any], private_key_pem: str) -> dict[str, Any]:
+    """Add an Ed25519 signature over the certificate payload (in place) and return the certificate."""
+    key = serialization.load_pem_private_key(private_key_pem.encode("utf-8"), password=None)
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ValueError("The signing key must be an Ed25519 private key in PEM format (see `cali keygen`).")
+    raw_public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    cert["signature"] = {
+        "algorithm": "ed25519",
+        "key_id": hashlib.sha256(raw_public).hexdigest()[:16],
+        "value": base64.b64encode(key.sign(_canonical_bytes(cert))).decode("ascii"),
+    }
+    return cert
+
+
+def verify_signature(cert: dict[str, Any], public_key_pem: str) -> tuple[bool, str]:
+    """Verify the certificate was signed by the holder of `public_key_pem`'s private key."""
+    sig = cert.get("signature")
+    if not isinstance(sig, dict) or not sig.get("value"):
+        return False, "certificate is not signed"
+    key = serialization.load_pem_public_key(public_key_pem.encode("utf-8"))
+    if not isinstance(key, Ed25519PublicKey):
+        return False, "the supplied public key is not an Ed25519 key"
+    try:
+        key.verify(base64.b64decode(str(sig["value"]), validate=True), _canonical_bytes(cert))
+    except (InvalidSignature, ValueError):
+        return False, "signature does not match this certificate and public key"
+    return True, "signature is valid"
+
+
+@dataclass(frozen=True)
+class GateDecision:
+    passed: bool
+    recommended: str
+    message: str
+
+
+def gate_certificate(
+    cert: dict[str, Any], *, fail_on_regression: bool = True, fail_on_inconclusive: bool = True
+) -> GateDecision:
+    """Decide whether a CI step should pass. At least one candidate must have a clean, evidenced verdict."""
+    ok, _, _ = verify_certificate(cert)
+    if not ok:
+        return GateDecision(False, "", "certificate hash is missing or does not match its contents")
+    cands = cert.get("candidates") or []
+    # Certificates written before `valid_cases` existed could report a pass without evidence.
+    evidenced = [c for c in cands if "valid_cases" in c]
+    clean = [c for c in evidenced if c.get("verdict") in CLEAN_VERDICTS]
+    recommended = next((c["candidate_name"] for c in clean if c["verdict"] == VERDICT_SAFE), "")
+    if clean:
+        return GateDecision(True, recommended, f"{len(clean)} of {len(cands)} candidate(s) passed")
+    regressed = [c for c in cands if c.get("confirmed_regression_count", 0) > 0]
+    inconclusive = len(cands) - len(regressed)
+    message = f"no candidate passed: {len(regressed)} with confirmed regressions, {inconclusive} inconclusive"
+    blocked = (bool(regressed) and fail_on_regression) or (
+        (inconclusive > 0 or not cands) and fail_on_inconclusive
+    )
+    return GateDecision(not blocked, "", message)
 
 
 def write_certificate(cert: dict[str, Any], out_path: str | Path) -> Path:

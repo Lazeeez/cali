@@ -16,20 +16,22 @@
 
 ### Exact Pairwise Statistical Tests (Wilcoxon Signed-Rank & 10,000-Resample Bootstrap 95% CI)
 
-| Metric | Reference vs. Baseline | Totals | Mean Diff/Contract | 95% Bootstrap CI | Wilcoxon p-value |
-|---|---|---|---:|---:|---:|
-| `total_bugs` | `Cali-ProseOnly` vs. `Static-Eval` | 21 vs. 4 | +0.567 | [+0.333, +0.800] |  **0.0005** |
-| `total_bugs` | `Cali-ProseOnly` vs. `Random-Schema` | 21 vs. 4 | +0.567 | [+0.333, +0.833] |  **0.0005** |
-| `total_bugs` | `Cali-ProseOnly` vs. `One-Shot-LLM` | 21 vs. 16 | +0.167 | [-0.167, +0.533] | 0.3475 |
-| `total_bugs` | `Cali-ProseOnly` vs. `Cali` | 21 vs. 11 | +0.333 | [+0.100, +0.533] |  **0.0075** |
-| `total_bugs` | `Cali` vs. `Static-Eval` | 11 vs. 4 | +0.233 | [+0.000, +0.467] | 0.0702 |
-| `total_bugs` | `Cali` vs. `Random-Schema` | 11 vs. 4 | +0.233 | [+0.000, +0.467] | 0.0702 |
-| `total_bugs` | `Cali` vs. `One-Shot-LLM` | 11 vs. 16 | -0.167 | [-0.433, +0.133] | 0.2597 |
-| `total_bugs` | `Cali` vs. `Cali-ProseOnly` | 11 vs. 21 | -0.333 | [-0.533, -0.100] |  **0.0075** |
-| `non_prose_bugs` | `Cali (Non-Prose)` vs. `Static-Eval` | 6 vs. 0 | +0.200 | [+0.033, +0.400] |  **0.0339** |
-| `non_prose_bugs` | `Cali (Non-Prose)` vs. `Random-Schema` | 6 vs. 0 | +0.200 | [+0.033, +0.400] |  **0.0339** |
-| `non_prose_bugs` | `Cali (Non-Prose)` vs. `One-Shot-LLM` | 6 vs. 0 | +0.200 | [+0.033, +0.400] |  **0.0339** |
-| `non_prose_bugs` | `Cali (Non-Prose)` vs. `Cali-ProseOnly` | 6 vs. 0 | +0.200 | [+0.033, +0.400] |  **0.0339** |
+| Metric | Reference vs. Baseline | Totals | Mean Diff/Contract | 95% Bootstrap CI | Wilcoxon p-value | Holm-adjusted p |
+|---|---|---|---:|---:|---:|---:|
+| `total_bugs` | `Cali-ProseOnly` vs. `Static-Eval` | 21 vs. 4 | +0.567 | [+0.333, +0.800] | 0.0005 | **0.0052** |
+| `total_bugs` | `Cali-ProseOnly` vs. `Random-Schema` | 21 vs. 4 | +0.567 | [+0.333, +0.833] | 0.0005 | **0.0052** |
+| `total_bugs` | `Cali-ProseOnly` vs. `One-Shot-LLM` | 21 vs. 16 | +0.167 | [-0.167, +0.533] | 0.3475 | 0.5194 |
+| `total_bugs` | `Cali-ProseOnly` vs. `Cali` | 21 vs. 11 | +0.333 | [+0.100, +0.533] | 0.0075 | 0.0677 |
+| `total_bugs` | `Cali` vs. `Static-Eval` | 11 vs. 4 | +0.233 | [+0.000, +0.467] | 0.0702 | 0.2807 |
+| `total_bugs` | `Cali` vs. `Random-Schema` | 11 vs. 4 | +0.233 | [+0.000, +0.467] | 0.0702 | 0.2807 |
+| `total_bugs` | `Cali` vs. `One-Shot-LLM` | 11 vs. 16 | -0.167 | [-0.433, +0.133] | 0.2597 | 0.5194 |
+| `total_bugs` | `Cali` vs. `Cali-ProseOnly` | 11 vs. 21 | -0.333 | [-0.533, -0.100] | 0.0075 | 0.0677 |
+| `non_prose_bugs` | `Cali (Non-Prose)` vs. `Static-Eval` | 6 vs. 0 | +0.200 | [+0.033, +0.400] | 0.0339 | 0.2712 |
+| `non_prose_bugs` | `Cali (Non-Prose)` vs. `Random-Schema` | 6 vs. 0 | +0.200 | [+0.033, +0.400] | 0.0339 | 0.2712 |
+| `non_prose_bugs` | `Cali (Non-Prose)` vs. `One-Shot-LLM` | 6 vs. 0 | +0.200 | [+0.033, +0.400] | 0.0339 | 0.2712 |
+| `non_prose_bugs` | `Cali (Non-Prose)` vs. `Cali-ProseOnly` | 6 vs. 0 | +0.200 | [+0.033, +0.400] | 0.0339 | 0.2712 |
+
+Bold marks comparisons that stay significant after correcting for all tests in this table. `Cali-ProseOnly` cannot generate non-prose cases, so its 0 in the non-prose rows is by design.
 
 ### Exclusive Non-Prose Regressions Discovered Only by `Cali` (6 vs. 0 Across All Baselines)
 
@@ -52,13 +54,14 @@
 | `Cali-ProseOnly` | 858,871 | $1.147 | 2 | 0 | 0 | **2** | 1.74 | 44.9% |
 | `Cali` | 859,165 | $1.080 | 0 | 0 | 0 | **0** | 0.00 | 93.9% |
 
-- **Headline Cross-Regime Asymmetry:** Migrating off legacy non-reasoning `gpt-4.1` to `gpt-6-luna` triggers **>10× more confirmed regressions** than migrating within the GPT-6 family (`gpt-6.2-sol -> gpt-6-luna`, which saves ~95% API cost with 93.9% surface coverage and only 2 prose regressions across 30 unseen enterprise domains).
+- **Headline Cross-Regime Asymmetry:** Migrating off legacy non-reasoning `gpt-4.1` to `gpt-6-luna` triggers **>10× more confirmed regressions** than migrating within the GPT-6 family (`gpt-6.2-sol -> gpt-6-luna`): 21 vs. 2 for `Cali-ProseOnly`.
+- **Coverage is not a safety guarantee:** full `Cali` confirmed 0 regressions here at 93.9% coverage, while `Cali-ProseOnly` confirmed 2 and each other baseline confirmed 1.
 
 ## 3. RQ2 — Real-World Null-FDR Calibration (`gpt-6-luna == gpt-6-luna`, 30 Sealed Contracts)
 
 - **Stage-1 Paired Evaluations:** 545
 - **Naive `n=1` False Alarms:** 6 (1.10%)
-- **Cali Confirmed False Positives (BH-FDR ≤ 0.05):** **0** (Empirical Null FDR = **0.0000**)
+- **Cali Confirmed False Positives (BH-FDR ≤ 0.05):** **0** (0 of 30 contracts; one-sided 95% upper bound 9.5%)
 - **Early Futility Aborts (0/4):** 4 / 6 candidates
 - **Confirmation Token Savings vs. Fixed `K=50`:** **88.0%** (Total spend: **$0.1128**)
 

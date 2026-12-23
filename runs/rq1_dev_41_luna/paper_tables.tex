@@ -1,0 +1,31 @@
+\begin{table}[t]
+\centering
+\small
+\caption{Matched-budget RQ1 evaluation (gpt-4.1 $\to$ gpt-6-luna, 10 contracts, 45,000 tokens/contract).}
+\label{tab:rq1-main}
+\begin{tabular}{lrrrrrrr}
+\toprule
+\textbf{Method} & \textbf{Tokens} & \textbf{USD} & \textbf{Prose} & \textbf{Non-Prose} & \textbf{Total} & \textbf{Bugs/\$} & \textbf{Cov\%} \\
+\midrule
+Static-Eval & 102,868 & \$0.13 & 3 & 0 & 3 & 23.66 & 18.0\% \\
+Random-Schema & 432,111 & \$0.53 & 8 & 0 & 8 & 15.20 & 41.5\% \\
+One-Shot-LLM & 358,832 & \$0.67 & 3 & 0 & 3 & 4.50 & 47.0\% \\
+Allfather+SingleTurnLLM & 430,793 & \$0.47 & 3 & 0 & 3 & 6.42 & 85.5\% \\
+\textbf{Allfather} & 489,787 & \$0.50 & 3 & 2 & 5 & 10.04 & 85.6\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\small
+\caption{RQ4 coarse-to-fine prefix-locked \texttt{ddmin} counterexample minimization.}
+\label{tab:rq4-ddmin}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Method} & \textbf{Shrunk} & \textbf{Mean Char Red.\%} & \textbf{Reconfirmed\%} & \textbf{Prefix-Locked} \\
+\midrule
+Allfather & 5 & 2.1\% & 80.0\% & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}

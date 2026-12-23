@@ -233,7 +233,7 @@ export const App: React.FC = () => {
                 </span>
               </div>
               <p className="max-w-sm text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-                Open-source differential migration &amp; quantization verifier for tool-calling AI agents. Built for
+                Open-source differential migration tester for tool-calling AI agents. Built for
                 zero-backend privacy, statistical rigor, and instant CI gating.
               </p>
               <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono text-[11px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">

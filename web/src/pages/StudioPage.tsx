@@ -19,7 +19,7 @@ export const StudioPage: React.FC = () => {
             Cali Studio
           </h1>
           <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
-            Test models side by side directly from your browser, or verify and export signed{" "}
+            Test models side by side directly from your browser, or check and export{" "}
             <code className="font-mono text-xs">.calidiff.json</code> CLI certificates.
           </p>
         </div>

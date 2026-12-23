@@ -57,6 +57,7 @@ export interface CounterexampleRecord {
   bh_q_value: number;
   max_tokens?: number;
   cache_mode?: string;
+  warm_prefix?: string;
   expected_tool?: string | null;
   forbidden_tools?: string[];
   messages: ChatMessage[];
@@ -89,6 +90,8 @@ export interface CandidateSweepResult {
   e_process_rejected: boolean;
   pareto_optimal: boolean;
   verdict: string;
+  valid_cases?: number;
+  verdict_reasons?: string[];
   counterexamples: CounterexampleRecord[];
 }
 
@@ -149,6 +152,7 @@ export interface PairwiseStat {
   ci95_low: number;
   ci95_high: number;
   wilcoxon_p: number;
+  holm_p: number;
 }
 
 export interface RegimeAnalysis {

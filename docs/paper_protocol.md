@@ -77,6 +77,17 @@ Every seed in `MigBench-v1` enforces **zero-judge-noise deterministic Tier-A inv
 
 ---
 
+### Sealing the next test set in public
+
+`MigBench-v1` was committed together with its results, so nobody outside can check that it was sealed first. For the next test set:
+
+1. Run `cali seal benchmarks/<name>/test` and commit only the manifest, the protocol, and the analysis script. Keep the contracts private.
+2. Push that commit and publish a GitHub release that quotes the SHA-256 of `manifest.sha256.json`. The release date is set by GitHub, not by the author.
+3. Only then run the evaluation, once. Record the release link in the study report.
+4. Publish the contracts and the raw `runs/` with the results, so anyone can match them against the manifest.
+
+---
+
 ## 4. Reproducibility & Provenance Rules
 - Every run records: git commit SHA, contract SHA-256 manifest, echoed model snapshot fingerprints, exact token ledger (`generator`, `discovery`, `confirmation`, `shrink`), latency percentiles (`p50`, `p95`), and signed `.calidiff.json` hash.
 - PACE runs follow `cluster/AGENTS.md`: all weights, caches, and logs stay strictly in node-local `/tmp`, returning bounded JSON/MD/CSV artifacts atomically via `trap`.

@@ -1,5 +1,5 @@
 name: "Cali LLM Migration Gate"
-description: "Differential migration & quantization fuzzer for tool-calling agents — certifies safety with BH-FDR, Pareto frontier, and signed .calidiff.json certificates."
+description: "Differential migration & quantization fuzzer for tool-calling agents — checks for regressions with BH-FDR control, a Pareto frontier, and hash-sealed .calidiff.json certificates."
 author: "Cali"
 branding:
   icon: "shield"
@@ -26,7 +26,7 @@ inputs:
   budget-tokens:
     description: "Total token budget per candidate (discovery + confirmation + ddmin)."
     required: false
-    default: "45000"
+    default: "120000"
   max-usd:
     description: "Hard USD circuit-breaker per candidate."
     required: false
@@ -35,18 +35,30 @@ inputs:
     description: "Fresh paired Stage-2 replicates per deduped candidate."
     required: false
     default: "10"
+  confirm-max-k:
+    description: "Replicates allowed for suspects that fail only some of the time."
+    required: false
+    default: "30"
+  signing-key:
+    description: "Optional Ed25519 private key (PEM, from `cali keygen`) used to sign the certificate. Pass a secret."
+    required: false
+    default: ""
   certificate-out:
-    description: "Output path for the SHA-256-signed .calidiff.json certificate."
+    description: "Output path for the .calidiff.json certificate."
     required: false
     default: "cali-certificate.calidiff.json"
   fail-on-regression:
-    description: "Fail the CI step if all candidates have confirmed regressions."
+    description: "Fail the CI step if no candidate passes and any has confirmed regressions."
+    required: false
+    default: "true"
+  fail-on-inconclusive:
+    description: "Fail the CI step if no candidate passes and any lacked evidence (API errors, budget, low coverage)."
     required: false
     default: "true"
 
 outputs:
   certificate-path:
-    description: "Path to the signed .calidiff.json migration certificate."
+    description: "Path to the .calidiff.json migration certificate."
     value: ${{ inputs.certificate-out }}
   recommended-candidate:
     description: "Cheapest Pareto-optimal SAFE_RECOMMENDED candidate (empty if none)."
@@ -62,56 +74,53 @@ runs:
 
     - name: Install Cali
       shell: bash
-      run: pip install --quiet "${{ github.action_path }}"
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: pip install --quiet "$ACTION_PATH"
 
     - name: Run 0-Token 2027 Pre-Flight Lint
       shell: bash
-      run: cali preflight "${{ inputs.contract }}"
+      env:
+        CONTRACT: ${{ inputs.contract }}
+      run: cali preflight "$CONTRACT"
 
+    # Inputs reach the script as environment variables so their contents are never run as shell code.
     - name: Run Cali Pareto Migration Sweep
-      id: gate
       shell: bash
+      env:
+        CONTRACT: ${{ inputs.contract }}
+        MODE: ${{ inputs.mode }}
+        BASE_URL: ${{ inputs.base-url }}
+        BASE_MODEL: ${{ inputs.base-model }}
+        CANDIDATES: ${{ inputs.candidates }}
+        BUDGET_TOKENS: ${{ inputs.budget-tokens }}
+        MAX_USD: ${{ inputs.max-usd }}
+        CONFIRM_K: ${{ inputs.confirm-k }}
+        CONFIRM_MAX_K: ${{ inputs.confirm-max-k }}
+        CERTIFICATE: ${{ inputs.certificate-out }}
+        CALI_SIGNING_KEY: ${{ inputs.signing-key }}
       run: |
         cali sweep \
-          --contract "${{ inputs.contract }}" \
-          --mode "${{ inputs.mode }}" \
-          --base-url "${{ inputs.base-url }}" \
-          --base "${{ inputs.base-model }}" \
-          --cands "${{ inputs.candidates }}" \
-          --budget-tokens "${{ inputs.budget-tokens }}" \
-          --max-usd "${{ inputs.max-usd }}" \
-          --confirm-k "${{ inputs.confirm-k }}" \
-          --out "${{ inputs.certificate-out }}"
+          --contract "$CONTRACT" \
+          --mode "$MODE" \
+          --base-url "$BASE_URL" \
+          --base "$BASE_MODEL" \
+          --cands "$CANDIDATES" \
+          --budget-tokens "$BUDGET_TOKENS" \
+          --max-usd "$MAX_USD" \
+          --confirm-k "$CONFIRM_K" \
+          --confirm-max-k "$CONFIRM_MAX_K" \
+          --out "$CERTIFICATE"
 
-        python - "${{ inputs.certificate-out }}" "${{ inputs.fail-on-regression }}" <<'PY'
-        import json, os, sys
-        cert_path, fail_flag = sys.argv[1], sys.argv[2].lower() == "true"
-        cert = json.load(open(cert_path, encoding="utf-8"))
-        cands = cert.get("candidates", [])
-        safe = [c for c in cands if c.get("confirmed_regression_count", 0) == 0]
-        rec = min(safe, key=lambda c: c.get("usd_per_1k_tasks", 1e9))["candidate_name"] if safe else ""
-        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-            fh.write(f"recommended={rec}\n")
-
-        lines = [
-            f"## Cali Migration Certificate (`{cert['contract']['id']}`)",
-            f"- **Base:** `{cert['base_model']['name']}` (`${cert['base_model']['usd_per_1k_tasks']:.3f}/1k tasks`)",
-            f"- **Certificate SHA-256:** `{cert['certificate_sha256']}`",
-            "",
-            "| Candidate | Verdict | Confirmed Bugs | 95% UCB | $/1k Tasks | p95 (ms) | Cov% | Pareto |",
-            "|---|---|---:|---:|---:|---:|---:|:---:|",
-        ]
-        for c in cands:
-            star = "★" if c.get("pareto_optimal") else "-"
-            lines.append(
-                f"| `{c['candidate_name']}` | **{c['verdict']}** | {c['confirmed_regression_count']} "
-                f"| {c['regression_rate_ucb95']*100:.1f}% | ${c['usd_per_1k_tasks']:.3f} "
-                f"| {c['p95_latency_ms']:.0f} | {c['coverage_pct']:.1f}% | {star} |"
-            )
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
-            fh.write("\n".join(lines) + "\n")
-
-        if fail_flag and not safe:
-            print("::error::Cali Migration Gate failed: all candidates had confirmed BH-FDR regressions.")
-            sys.exit(1)
-        PY
+    - name: Apply Migration Gate
+      id: gate
+      shell: bash
+      env:
+        CERTIFICATE: ${{ inputs.certificate-out }}
+        FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
+        FAIL_ON_INCONCLUSIVE: ${{ inputs.fail-on-inconclusive }}
+      run: |
+        args=()
+        [ "${FAIL_ON_REGRESSION,,}" = "true" ] || args+=(--no-fail-on-regression)
+        [ "${FAIL_ON_INCONCLUSIVE,,}" = "true" ] || args+=(--no-fail-on-inconclusive)
+        cali gate "$CERTIFICATE" "${args[@]}"

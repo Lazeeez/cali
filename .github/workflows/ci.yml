@@ -30,8 +30,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Install Studio dependencies
         run: npm install
+      - name: Test certificate checks and exports
+        run: npm test
       - name: Type-check & build Cali Studio
         run: npm run build

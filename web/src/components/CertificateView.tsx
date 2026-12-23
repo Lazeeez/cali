@@ -9,6 +9,8 @@ import {
   Upload,
 } from "lucide-react";
 import type { CaliDiffCertificate } from "../types";
+import { sampleCertificateSource } from "../data/useObservatoryData";
+import type { LosslessNode } from "../utils/losslessJson";
 import {
   downloadTextFile,
   exportCertToJsonl,
@@ -26,6 +28,8 @@ interface CertificateViewProps {
 
 export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertificates }) => {
   const [cert, setCert] = useState<CaliDiffCertificate | null>(sampleCertificates[0] || null);
+  // Original text (or lossless parse) of the shown certificate: the hash covers exact number formatting.
+  const [source, setSource] = useState<string | LosslessNode>(() => sampleCertificateSource(0));
   const [selectedCand, setSelectedCand] = useState<string | null>(
     sampleCertificates[0]?.candidates[0]?.candidate_name || null
   );
@@ -34,27 +38,29 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
   const [isDragging, setIsDragging] = useState(false);
 
   useEffect(() => {
-    if (!cert) return;
     let active = true;
-    verifyCertificateSha256(cert).then((res) => {
+    setVerification(null);
+    verifyCertificateSha256(source).then((res) => {
       if (active) setVerification(res);
     });
     return () => {
       active = false;
     };
-  }, [cert]);
+  }, [source]);
 
   const loadFile = (file: File) => {
     setUploadError(null);
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as CaliDiffCertificate;
+        const text = String(reader.result);
+        const parsed = JSON.parse(text) as CaliDiffCertificate;
         if (!parsed.schema_version || !parsed.contract || !Array.isArray(parsed.candidates)) {
           setUploadError("Invalid file: expected a `calidiff/v1` certificate JSON.");
           return;
         }
         setCert(parsed);
+        setSource(text);
         setSelectedCand(parsed.candidates[0]?.candidate_name || null);
       } catch (e) {
         setUploadError(`Failed to parse JSON: ${e instanceof Error ? e.message : String(e)}`);
@@ -94,7 +100,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
             Drop a <span className="font-mono text-blue-600 dark:text-blue-400">.calidiff.json</span> Migration Certificate
           </div>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            Verified locally via Web Crypto SHA-256. Zero files ever leave your device.
+            The SHA-256 is checked in your browser. The file never leaves your device.
           </p>
           <label className="cali-btn-secondary mt-4 cursor-pointer px-4 py-1.5 text-xs">
             Choose Local File
@@ -119,13 +125,14 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
             <FileJson className="h-3.5 w-3.5" /> Sample Certificates
           </div>
-          {sampleCertificates.map((sc) => {
+          {sampleCertificates.map((sc, index) => {
             const active = cert?.certificate_sha256 === sc.certificate_sha256;
             return (
               <button
                 key={sc.certificate_sha256}
                 onClick={() => {
                   setCert(sc);
+                  setSource(sampleCertificateSource(index));
                   setSelectedCand(sc.candidates[0]?.candidate_name || null);
                   setUploadError(null);
                 }}
@@ -153,7 +160,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
         <>
           <div className="cali-card flex flex-wrap items-center justify-between gap-4 p-5">
             <div className="flex items-start gap-3">
-              {verification?.status === "tampered" ? (
+              {verification && verification.status !== "intact" ? (
                 <ShieldX className="mt-0.5 h-5 w-5 text-rose-600 dark:text-rose-400" />
               ) : (
                 <ShieldCheck className="mt-0.5 h-5 w-5 text-emerald-600 dark:text-emerald-400" />
@@ -165,23 +172,26 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
                   </span>
                   <span
                     className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                      verification?.status === "tampered"
+                      verification && verification.status !== "intact"
                         ? "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"
                         : "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
                     }`}
                   >
-                    {verification?.status === "verified"
-                      ? "SHA-256 Verified"
-                      : verification?.status === "python_float_note"
-                      ? "Signed calidiff/v1"
-                      : verification?.status === "tampered"
-                      ? "Hash Mismatch"
-                      : "Checking..."}
+                    {!verification
+                      ? "Checking..."
+                      : verification.status === "intact"
+                      ? "Hash matches"
+                      : verification.status === "mismatch"
+                      ? "Hash mismatch"
+                      : "No hash"}
                   </span>
                 </div>
                 <div className="mt-0.5 break-all font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                  sha256={cert.certificate_sha256.slice(0, 24)}… · {cert.decoding_mode} · {cert.contract.tool_count} tools
+                  sha256={(cert.certificate_sha256 ?? "").slice(0, 24)}… · {cert.decoding_mode} · {cert.contract.tool_count} tools
                 </div>
+                {verification && (
+                  <div className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">{verification.message}</div>
+                )}
               </div>
             </div>
 
@@ -311,10 +321,15 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
                 <span className="font-mono text-blue-600 dark:text-blue-400">{activeCandidate.candidate_name}</span> (
                 {activeCandidate.counterexamples.length})
               </h3>
-              {activeCandidate.counterexamples.length === 0 ? (
+              {activeCandidate.counterexamples.length === 0 && activeCandidate.verdict === "INCONCLUSIVE" ? (
+                <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-5 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/15 dark:text-amber-200">
+                  <AlertCircle className="h-5 w-5 shrink-0" />
+                  Not enough evidence to call this safe: {(activeCandidate.verdict_reasons ?? []).join("; ")}.
+                </div>
+              ) : activeCandidate.counterexamples.length === 0 ? (
                 <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 text-sm text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/15 dark:text-emerald-200">
                   <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-                  Zero BH-FDR confirmed regressions across {activeCandidate.stage1_cases_run} Stage-1 probes (
+                  No regressions confirmed across {activeCandidate.stage1_cases_run} Stage-1 probes (
                   {activeCandidate.coverage_pct.toFixed(1)}% behavioral coverage; 95% Clopper-Pearson UCB ={" "}
                   {(activeCandidate.regression_rate_ucb95 * 100).toFixed(1)}%).
                 </div>

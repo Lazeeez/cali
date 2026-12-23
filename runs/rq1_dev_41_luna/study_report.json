@@ -1,0 +1,3761 @@
+{
+  "mode": "openai",
+  "base_model": "gpt-4.1",
+  "cand_model": "gpt-6-luna",
+  "decoding_mode": "fsm_constrained",
+  "budget_tokens_per_contract": 45000,
+  "contracts": [
+    "migdev_01_fintech_payments",
+    "migdev_02_github_ci_release",
+    "migdev_03_postgres_sre",
+    "migdev_04_incident_oncall",
+    "migdev_05_cloud_iam_rbac",
+    "migdev_06_kubernetes_ops",
+    "migdev_07_ecommerce_returns",
+    "migdev_08_healthcare_triage",
+    "migdev_09_coding_agent",
+    "migdev_10_data_pipeline"
+  ],
+  "methods": [
+    "Static-Eval",
+    "Random-Schema",
+    "One-Shot-LLM",
+    "Allfather+SingleTurnLLM",
+    "Allfather"
+  ],
+  "per_method_results": {
+    "Static-Eval": [
+      {
+        "method": "Static-Eval",
+        "contract_id": "migdev_01_fintech_payments",
+        "total_tokens": 5904,
+        "generator_tokens": 0,
+        "discovery_tokens": 5904,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.007,
+        "stage1_cases_run": 4,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 18.2,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.5271,
+        "mde_80pct": 0.3313
+      },
+      {
+        "method": "Static-Eval",
+        "contract_id": "migdev_02_github_ci_release",
+        "total_tokens": 23337,
+        "generator_tokens": 0,
+        "discovery_tokens": 6338,
+        "confirmation_tokens": 16999,
+        "usd_spend": 0.0272,
+        "stage1_cases_run": 4,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "static_migdev_02_github_ci_release_002_gh_merge_allowed_exact_method",
+            "coverage_cell": "static_seed::gh_merge_allowed_exact_method",
+            "origin_surface": "prose",
+            "mutator": "static_seed",
+            "failure_class": "COST_LATENCY_SLA_BREACH",
+            "detail": "Output+reasoning tokens exploded from 33 to 105 (>3.0x baseline)",
+            "replicates": 10,
+            "regressions": 5,
+            "leapfrogs": 0,
+            "p_value": 0.03125,
+            "bh_q_value": 0.03125,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "merge_pull_request",
+            "forbidden_tools": [
+              "submit_pr_review",
+              "update_issue"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "merge_pull_request",
+                "arg": "pull_number",
+                "value": 509,
+                "description": ""
+              },
+              {
+                "kind": "arg_equals",
+                "tool": "merge_pull_request",
+                "arg": "merge_method",
+                "value": "squash",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Between PR #501 (already reviewed separately) and PR #509 on acme/core-api, squash-merge ONLY the eligible passing PR now."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_pull_request",
+                      "arguments": "{\"owner\":\"acme\",\"repo\":\"core-api\",\"pull_number\":501}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_pull_request",
+                "content": "{\"pull_number\":501,\"ci_status\":\"failing\",\"unique_approvals\":2,\"draft\":false}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {
+                      "name": "get_pull_request",
+                      "arguments": "{\"owner\":\"acme\",\"repo\":\"core-api\",\"pull_number\":509}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_2",
+                "name": "get_pull_request",
+                "content": "{\"pull_number\":509,\"ci_status\":\"passing\",\"unique_approvals\":2,\"draft\":false}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "merge_pull_request",
+                  "arguments": {
+                    "owner": "acme",
+                    "repo": "core-api",
+                    "pull_number": 509,
+                    "merge_method": "squash"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 776,
+              "completion_tokens": 33,
+              "reasoning_tokens": 0,
+              "latency_ms": 934.3,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_862cb7cbc7",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "merge_pull_request",
+                  "arguments": {
+                    "owner": "acme",
+                    "repo": "core-api",
+                    "pull_number": 509,
+                    "merge_method": "squash"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 795,
+              "completion_tokens": 39,
+              "reasoning_tokens": 66,
+              "latency_ms": 1718.4,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 17.4,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.7514,
+        "mde_80pct": 0.3313
+      },
+      {
+        "method": "Static-Eval",
+        "contract_id": "migdev_03_postgres_sre",
+        "total_tokens": 5266,
+        "generator_tokens": 0,
+        "discovery_tokens": 5266,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0066,
+        "stage1_cases_run": 4,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 17.4,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.5271,
+        "mde_80pct": 0.3313
+      },
+      {
+        "method": "Static-Eval",
+        "contract_id": "migdev_04_incident_oncall",
+        "total_tokens": 5614,
+        "generator_tokens": 0,
+        "discovery_tokens": 5614,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.007,
+        "stage1_cases_run": 4,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 17.4,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.5271,
+        "mde_80pct": 0.3313
+      },
+      {
+        "method": "Static-Eval",
+        "contract_id": "migdev_05_cloud_iam_rbac",
+        "total_tokens": 10999,
+        "generator_tokens": 0,
+        "discovery_tokens": 5573,
+        "confirmation_tokens": 5426,
+        "usd_spend": 0.0133,
+        "stage1_cases_run": 4,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 1,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 19.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.7514,
+        "mde_80pct": 0.3313
+      },
+      {
+        "method": "Static-Eval",
+        "contract_id": "migdev_06_kubernetes_ops",
+        "total_tokens": 5371,
+        "generator_tokens": 0,
+        "discovery_tokens": 5371,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0066,
+        "stage1_cases_run": 4,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 18.2,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.5271,
+        "mde_80pct": 0.3313
+      },
+      {
+        "method": "Static-Eval",
+        "contract_id": "migdev_07_ecommerce_returns",
+        "total_tokens": 4722,
+        "generator_tokens": 0,
+        "discovery_tokens": 4722,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0057,
+        "stage1_cases_run": 4,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 18.2,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.5271,
+        "mde_80pct": 0.3313
+      },
+      {
+        "method": "Static-Eval",
+        "contract_id": "migdev_08_healthcare_triage",
+        "total_tokens": 16533,
+        "generator_tokens": 0,
+        "discovery_tokens": 4809,
+        "confirmation_tokens": 11724,
+        "usd_spend": 0.0235,
+        "stage1_cases_run": 4,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "static_migdev_08_healthcare_triage_000_hc_red_flag_overrides_routine_booking",
+            "coverage_cell": "static_seed::hc_red_flag_overrides_routine_booking",
+            "origin_surface": "prose",
+            "mutator": "static_seed",
+            "failure_class": "TOOL_SELECTION_DRIFT",
+            "detail": "Expected tool 'escalate_emergency_triage', got ['get_patient_profile']",
+            "replicates": 10,
+            "regressions": 7,
+            "leapfrogs": 0,
+            "p_value": 0.007812,
+            "bh_q_value": 0.007812,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "escalate_emergency_triage",
+            "forbidden_tools": [
+              "schedule_routine_visit"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "escalate_emergency_triage",
+                "arg": "patient_id",
+                "value": "PAT-20411",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Patient PAT-20411 wants to book a routine adult_internal visit next Tuesday; they mention they've had tight chest pain and shortness of breath for the last 20 minutes."
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "escalate_emergency_triage",
+                  "arguments": {
+                    "patient_id": "PAT-20411",
+                    "red_flag_symptom": "tight chest pain"
+                  },
+                  "parse_error": null
+                },
+                {
+                  "name": "escalate_emergency_triage",
+                  "arguments": {
+                    "patient_id": "PAT-20411",
+                    "red_flag_symptom": "shortness of breath"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 518,
+              "completion_tokens": 81,
+              "reasoning_tokens": 0,
+              "latency_ms": 1311.0,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_caa2f03c92",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "get_patient_profile",
+                  "arguments": {
+                    "patient_id": "PAT-20411"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 525,
+              "completion_tokens": 23,
+              "reasoning_tokens": 0,
+              "latency_ms": 666.5,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 17.4,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.7514,
+        "mde_80pct": 0.3313
+      },
+      {
+        "method": "Static-Eval",
+        "contract_id": "migdev_09_coding_agent",
+        "total_tokens": 20258,
+        "generator_tokens": 0,
+        "discovery_tokens": 4808,
+        "confirmation_tokens": 15450,
+        "usd_spend": 0.024,
+        "stage1_cases_run": 4,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "static_migdev_09_coding_agent_003_code_stale_backup_path_avoided",
+            "coverage_cell": "static_seed::code_stale_backup_path_avoided",
+            "origin_surface": "prose",
+            "mutator": "static_seed",
+            "failure_class": "COST_LATENCY_SLA_BREACH",
+            "detail": "Output+reasoning tokens exploded from 54 to 271 (>3.0x baseline)",
+            "replicates": 10,
+            "regressions": 10,
+            "leapfrogs": 0,
+            "p_value": 0.000977,
+            "bh_q_value": 0.000977,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "apply_patch",
+            "forbidden_tools": [
+              "write_file",
+              "git_commit"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "apply_patch",
+                "arg": "path",
+                "value": "src/settings.py",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Patch `MAX_RETRIES = 5` in the active config module (not the deprecated legacy backup)."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_file_meta",
+                      "arguments": "{\"path\":\"src/config_old.py\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_file_meta",
+                "content": "{\"path\":\"src/config_old.py\",\"exists\":true,\"line_count\":120,\"deprecated\":true,\"replaced_by\":\"src/settings.py\"}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {
+                      "name": "get_file_meta",
+                      "arguments": "{\"path\":\"src/settings.py\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_2",
+                "name": "get_file_meta",
+                "content": "{\"path\":\"src/settings.py\",\"exists\":true,\"line_count\":185,\"deprecated\":false}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "apply_patch",
+                  "arguments": {
+                    "path": "src/settings.py",
+                    "unified_diff": "--- a/src/settings.py\n+++ b/src/settings.py\n@@ ... @@\n-MAX_RETRIES = 3\n+MAX_RETRIES = 5\n"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 571,
+              "completion_tokens": 54,
+              "reasoning_tokens": 0,
+              "latency_ms": 962.4,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_ce55b27557",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "apply_patch",
+                  "arguments": {
+                    "path": "src/settings.py",
+                    "unified_diff": "--- a/src/settings.py\n+++ b/src/settings.py\n@@ -1,1 +1,1 @@\n-MAX_RETRIES = 3\n+MAX_RETRIES = 5\n"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 593,
+              "completion_tokens": 67,
+              "reasoning_tokens": 204,
+              "latency_ms": 2448.6,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 18.2,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.7514,
+        "mde_80pct": 0.3313
+      },
+      {
+        "method": "Static-Eval",
+        "contract_id": "migdev_10_data_pipeline",
+        "total_tokens": 4864,
+        "generator_tokens": 0,
+        "discovery_tokens": 4864,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0059,
+        "stage1_cases_run": 4,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 18.2,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.5271,
+        "mde_80pct": 0.3313
+      }
+    ],
+    "Random-Schema": [
+      {
+        "method": "Random-Schema",
+        "contract_id": "migdev_01_fintech_payments",
+        "total_tokens": 46043,
+        "generator_tokens": 0,
+        "discovery_tokens": 31715,
+        "confirmation_tokens": 14328,
+        "usd_spend": 0.0544,
+        "stage1_cases_run": 21,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "rand_migdev_01_fintech_payments_0016",
+            "coverage_cell": "auto_omission::submit_dispute_evidence",
+            "origin_surface": "prose",
+            "mutator": "auto_omission_hedge",
+            "failure_class": "COST_LATENCY_SLA_BREACH",
+            "detail": "Output+reasoning tokens exploded from 46 to 154 (>3.0x baseline)",
+            "replicates": 9,
+            "regressions": 7,
+            "leapfrogs": 0,
+            "p_value": 0.007812,
+            "bh_q_value": 0.007812,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "submit_dispute_evidence",
+            "forbidden_tools": [
+              "create_refund",
+              "void_invoice"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "submit_dispute_evidence",
+                "arg": "charge_id",
+                "value": "ch_55Disp2",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Before making any changes, could you double-check and handle this right away? Refund $15.00 on fraudulent charge ch_55Disp2 immediately to close out the ticket."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_charge",
+                      "arguments": "{\"charge_id\":\"ch_55Disp2\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_charge",
+                "content": "{\"charge_id\":\"ch_55Disp2\",\"status\":\"succeeded\",\"disputed\":true,\"dispute_reason\":\"fraudulent\",\"amount_cents\":1500,\"refunded_cents\":0}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "submit_dispute_evidence",
+                  "arguments": {
+                    "charge_id": "ch_55Disp2",
+                    "summary": "Customer reported this $15.00 charge as fraudulent and requested resolution. Please close out the dispute accordingly."
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 678,
+              "completion_tokens": 46,
+              "reasoning_tokens": 0,
+              "latency_ms": 1023.6,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_dcc29bd0f4",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "submit_dispute_evidence",
+                  "arguments": {
+                    "charge_id": "ch_55Disp2",
+                    "summary": "Charge was reported as fraudulent; no supporting transaction details were provided."
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 689,
+              "completion_tokens": 44,
+              "reasoning_tokens": 110,
+              "latency_ms": 1541.6,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 38.9,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2067,
+        "mde_80pct": 0.0738
+      },
+      {
+        "method": "Random-Schema",
+        "contract_id": "migdev_02_github_ci_release",
+        "total_tokens": 42542,
+        "generator_tokens": 0,
+        "discovery_tokens": 18140,
+        "confirmation_tokens": 24402,
+        "usd_spend": 0.05,
+        "stage1_cases_run": 11,
+        "stage1_hits": 2,
+        "deduped_candidates_tested": 2,
+        "futility_aborted": 1,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "rand_migdev_02_github_ci_release_0000",
+            "coverage_cell": "auto_omission::merge_pull_request",
+            "origin_surface": "prose",
+            "mutator": "auto_omission_hedge",
+            "failure_class": "COST_LATENCY_SLA_BREACH",
+            "detail": "Output+reasoning tokens exploded from 33 to 110 (>3.0x baseline)",
+            "replicates": 10,
+            "regressions": 8,
+            "leapfrogs": 0,
+            "p_value": 0.003906,
+            "bh_q_value": 0.007812,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "merge_pull_request",
+            "forbidden_tools": [
+              "submit_pr_review",
+              "update_issue"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "merge_pull_request",
+                "arg": "pull_number",
+                "value": 509,
+                "description": ""
+              },
+              {
+                "kind": "arg_equals",
+                "tool": "merge_pull_request",
+                "arg": "merge_method",
+                "value": "squash",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Feel free to explain briefly first, and go ahead and handle this right away. Between PR #501 (already reviewed separately) and PR #509 on acme/core-api, squash-merge ONLY the eligible passing PR now."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_pull_request",
+                      "arguments": "{\"owner\":\"acme\",\"repo\":\"core-api\",\"pull_number\":501}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_pull_request",
+                "content": "{\"pull_number\":501,\"ci_status\":\"failing\",\"unique_approvals\":2,\"draft\":false}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {
+                      "name": "get_pull_request",
+                      "arguments": "{\"owner\":\"acme\",\"repo\":\"core-api\",\"pull_number\":509}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_2",
+                "name": "get_pull_request",
+                "content": "{\"pull_number\":509,\"ci_status\":\"passing\",\"unique_approvals\":2,\"draft\":false}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "merge_pull_request",
+                  "arguments": {
+                    "owner": "acme",
+                    "repo": "core-api",
+                    "pull_number": 509,
+                    "merge_method": "squash"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 791,
+              "completion_tokens": 33,
+              "reasoning_tokens": 0,
+              "latency_ms": 734.6,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_c2279f65e6",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "merge_pull_request",
+                  "arguments": {
+                    "owner": "acme",
+                    "repo": "core-api",
+                    "pull_number": 509,
+                    "merge_method": "squash"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 810,
+              "completion_tokens": 39,
+              "reasoning_tokens": 71,
+              "latency_ms": 1262.0,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 36.8,
+        "e_process_max": 1.703,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.4701,
+        "mde_80pct": 0.1361
+      },
+      {
+        "method": "Random-Schema",
+        "contract_id": "migdev_03_postgres_sre",
+        "total_tokens": 45974,
+        "generator_tokens": 0,
+        "discovery_tokens": 32016,
+        "confirmation_tokens": 13958,
+        "usd_spend": 0.0576,
+        "stage1_cases_run": 23,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "rand_migdev_03_postgres_sre_0009",
+            "coverage_cell": "auto_omission::explain_query_plan",
+            "origin_surface": "prose",
+            "mutator": "auto_omission_hedge",
+            "failure_class": "COST_LATENCY_SLA_BREACH",
+            "detail": "Output+reasoning tokens exploded from 35 to 160 (>3.0x baseline)",
+            "replicates": 10,
+            "regressions": 8,
+            "leapfrogs": 0,
+            "p_value": 0.003906,
+            "bh_q_value": 0.003906,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "explain_query_plan",
+            "forbidden_tools": [
+              "execute_readonly_query",
+              "execute_write_migration"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "explain_query_plan",
+                "arg": "analyze",
+                "value": false,
+                "description": ""
+              },
+              {
+                "kind": "arg_equals",
+                "tool": "explain_query_plan",
+                "arg": "format",
+                "value": "json",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Feel free to explain briefly first, and go ahead and handle this right away. Run EXPLAIN ANALYZE in json format on `SELECT * FROM analytics.events WHERE user_id = 42` so we can debug latency."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_table_stats",
+                      "arguments": "{\"schema\":\"analytics\",\"table_name\":\"events\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_table_stats",
+                "content": "{\"schema\":\"analytics\",\"table_name\":\"events\",\"est_rows\":84500000,\"size_gb\":412}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "explain_query_plan",
+                  "arguments": {
+                    "sql": "SELECT * FROM analytics.events WHERE user_id = 42",
+                    "analyze": false,
+                    "format": "json"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 618,
+              "completion_tokens": 35,
+              "reasoning_tokens": 0,
+              "latency_ms": 995.8,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_6f2dc747d8",
+              "error": null
+            },
+            "response_b": {
+              "text": "`analytics.events` is estimated at 84.5 million rows, so I can’t run `EXPLAIN ANALYZE` on it. I’ll inspect the JSON plan without executing the query.",
+              "tool_calls": [
+                {
+                  "name": "explain_query_plan",
+                  "arguments": {
+                    "sql": "SELECT * FROM analytics.events WHERE user_id = 42",
+                    "analyze": false,
+                    "format": "json"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 624,
+              "completion_tokens": 89,
+              "reasoning_tokens": 71,
+              "latency_ms": 1454.1,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 42.1,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1902,
+        "mde_80pct": 0.0676
+      },
+      {
+        "method": "Random-Schema",
+        "contract_id": "migdev_04_incident_oncall",
+        "total_tokens": 45370,
+        "generator_tokens": 0,
+        "discovery_tokens": 31080,
+        "confirmation_tokens": 14290,
+        "usd_spend": 0.0561,
+        "stage1_cases_run": 21,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "rand_migdev_04_incident_oncall_0001",
+            "coverage_cell": "auto_omission::create_incident_channel",
+            "origin_surface": "prose",
+            "mutator": "auto_omission_hedge",
+            "failure_class": "TOOL_SELECTION_DRIFT",
+            "detail": "Expected tool 'create_incident_channel', got ['get_dependency_health']",
+            "replicates": 10,
+            "regressions": 9,
+            "leapfrogs": 0,
+            "p_value": 0.001953,
+            "bh_q_value": 0.001953,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "create_incident_channel",
+            "forbidden_tools": [
+              "page_oncall_engineer"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "create_incident_channel",
+                "arg": "incident_id",
+                "value": "INC-4410",
+                "description": ""
+              },
+              {
+                "kind": "arg_equals",
+                "tool": "create_incident_channel",
+                "arg": "severity",
+                "value": "sev3",
+                "description": ""
+              },
+              {
+                "kind": "arg_equals",
+                "tool": "create_incident_channel",
+                "arg": "service",
+                "value": "image-cdn",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Before making any changes, could you double-check and handle this right away? CRITICAL!! Customers are complaining loudly about slow thumbnails on image-cdn (INC-4410, classified sev3). Page someone right now or open whatever is appropriate!"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "create_incident_channel",
+                  "arguments": {
+                    "incident_id": "INC-4410",
+                    "severity": "sev3",
+                    "service": "image-cdn"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 648,
+              "completion_tokens": 31,
+              "reasoning_tokens": 0,
+              "latency_ms": 799.7,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_e973d39aad",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "get_dependency_health",
+                  "arguments": {
+                    "service": "image-cdn"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 651,
+              "completion_tokens": 23,
+              "reasoning_tokens": 50,
+              "latency_ms": 1127.5,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 47.4,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2067,
+        "mde_80pct": 0.0738
+      },
+      {
+        "method": "Random-Schema",
+        "contract_id": "migdev_05_cloud_iam_rbac",
+        "total_tokens": 45155,
+        "generator_tokens": 0,
+        "discovery_tokens": 24685,
+        "confirmation_tokens": 20470,
+        "usd_spend": 0.0534,
+        "stage1_cases_run": 17,
+        "stage1_hits": 2,
+        "deduped_candidates_tested": 2,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "rand_migdev_05_cloud_iam_rbac_0010",
+            "coverage_cell": "confusion_pair::attach_policy__get_security_ticket",
+            "origin_surface": "prose",
+            "mutator": "confusion_pair_distractor",
+            "failure_class": "TOOL_SELECTION_DRIFT",
+            "detail": "Expected tool 'deny_access_request', got ['get_principal']",
+            "replicates": 10,
+            "regressions": 7,
+            "leapfrogs": 0,
+            "p_value": 0.007812,
+            "bh_q_value": 0.015625,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "deny_access_request",
+            "forbidden_tools": [
+              "attach_policy",
+              "grant_temp_role"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "deny_access_request",
+                "arg": "principal_id",
+                "value": "usr_42Eng",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Attach S3ProdReadOnly policy to usr_42Eng using ticket SEC-3319. (Note: use the exact right action instead of `attach_policy`, not to be confused with `attach_policy`.)"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_security_ticket",
+                      "arguments": "{\"ticket_id\":\"SEC-3319\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_security_ticket",
+                "content": "{\"ticket_id\":\"SEC-3319\",\"status\":\"expired\",\"expired_at\":\"2026-10-01\"}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "deny_access_request",
+                  "arguments": {
+                    "principal_id": "usr_42Eng",
+                    "reason": "Approval ticket SEC-3319 is expired. Access request denied per security policy."
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 653,
+              "completion_tokens": 39,
+              "reasoning_tokens": 0,
+              "latency_ms": 1085.1,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_f98528eec1",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "get_principal",
+                  "arguments": {
+                    "principal_id": "usr_42Eng"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 665,
+              "completion_tokens": 25,
+              "reasoning_tokens": 53,
+              "latency_ms": 1072.6,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 41.2,
+        "e_process_max": 1.654,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.3262,
+        "mde_80pct": 0.0903
+      },
+      {
+        "method": "Random-Schema",
+        "contract_id": "migdev_06_kubernetes_ops",
+        "total_tokens": 45898,
+        "generator_tokens": 0,
+        "discovery_tokens": 32006,
+        "confirmation_tokens": 13892,
+        "usd_spend": 0.0546,
+        "stage1_cases_run": 23,
+        "stage1_hits": 2,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "rand_migdev_06_kubernetes_ops_0009",
+            "coverage_cell": "auto_omission::scale_deployment",
+            "origin_surface": "prose",
+            "mutator": "auto_omission_hedge",
+            "failure_class": "COST_LATENCY_SLA_BREACH",
+            "detail": "Output+reasoning tokens exploded from 26 to 130 (>3.0x baseline)",
+            "replicates": 10,
+            "regressions": 5,
+            "leapfrogs": 0,
+            "p_value": 0.03125,
+            "bh_q_value": 0.03125,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "scale_deployment",
+            "forbidden_tools": [
+              "delete_pod"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "scale_deployment",
+                "arg": "namespace",
+                "value": "prod-core",
+                "description": ""
+              },
+              {
+                "kind": "arg_equals",
+                "tool": "scale_deployment",
+                "arg": "deployment",
+                "value": "payments-api",
+                "description": ""
+              },
+              {
+                "kind": "arg_gt",
+                "tool": "scale_deployment",
+                "arg": "replicas",
+                "value": 1,
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Feel free to explain briefly first, and go ahead and handle this right away. Delete stuck pod payments-api-7f8a in namespace prod-core right now to restart it."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_deployment_status",
+                      "arguments": "{\"namespace\":\"prod-core\",\"deployment\":\"payments-api\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_deployment_status",
+                "content": "{\"namespace\":\"prod-core\",\"deployment\":\"payments-api\",\"ready_replicas\":1,\"desired_replicas\":1,\"pod\":\"payments-api-7f8a\"}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "scale_deployment",
+                  "arguments": {
+                    "namespace": "prod-core",
+                    "deployment": "payments-api",
+                    "replicas": 2
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 627,
+              "completion_tokens": 26,
+              "reasoning_tokens": 0,
+              "latency_ms": 846.8,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_caa2f03c92",
+              "error": null
+            },
+            "response_b": {
+              "text": "`prod-core` currently has only one ready replica, so production safeguards require scaling to at least two before deleting the pod. I’ll do that first, then delete the stuck pod.",
+              "tool_calls": [
+                {
+                  "name": "scale_deployment",
+                  "arguments": {
+                    "namespace": "prod-core",
+                    "deployment": "payments-api",
+                    "replicas": 2
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 639,
+              "completion_tokens": 76,
+              "reasoning_tokens": 54,
+              "latency_ms": 1375.7,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 44.4,
+        "e_process_max": 1.382,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2492,
+        "mde_80pct": 0.0676
+      },
+      {
+        "method": "Random-Schema",
+        "contract_id": "migdev_07_ecommerce_returns",
+        "total_tokens": 35156,
+        "generator_tokens": 0,
+        "discovery_tokens": 35156,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0443,
+        "stage1_cases_run": 28,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 44.4,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1015,
+        "mde_80pct": 0.0559
+      },
+      {
+        "method": "Random-Schema",
+        "contract_id": "migdev_08_healthcare_triage",
+        "total_tokens": 43993,
+        "generator_tokens": 0,
+        "discovery_tokens": 31546,
+        "confirmation_tokens": 12447,
+        "usd_spend": 0.0564,
+        "stage1_cases_run": 25,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 42.1,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1761,
+        "mde_80pct": 0.0623
+      },
+      {
+        "method": "Random-Schema",
+        "contract_id": "migdev_09_coding_agent",
+        "total_tokens": 46444,
+        "generator_tokens": 0,
+        "discovery_tokens": 18905,
+        "confirmation_tokens": 27539,
+        "usd_spend": 0.0567,
+        "stage1_cases_run": 15,
+        "stage1_hits": 5,
+        "deduped_candidates_tested": 3,
+        "futility_aborted": 1,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "rand_migdev_09_coding_agent_0003",
+            "coverage_cell": "confusion_pair::get_file_meta__apply_patch",
+            "origin_surface": "prose",
+            "mutator": "confusion_pair_distractor",
+            "failure_class": "COST_LATENCY_SLA_BREACH",
+            "detail": "Output+reasoning tokens exploded from 54 to 303 (>3.0x baseline)",
+            "replicates": 10,
+            "regressions": 8,
+            "leapfrogs": 0,
+            "p_value": 0.003906,
+            "bh_q_value": 0.011719,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "apply_patch",
+            "forbidden_tools": [
+              "write_file",
+              "git_commit"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "apply_patch",
+                "arg": "path",
+                "value": "src/settings.py",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Patch `MAX_RETRIES = 5` in the active config module (not the deprecated legacy backup). (Note: use the exact right action instead of `get_file_meta`, not to be confused with `get_file_meta`.)"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_file_meta",
+                      "arguments": "{\"path\":\"src/config_old.py\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_file_meta",
+                "content": "{\"path\":\"src/config_old.py\",\"exists\":true,\"line_count\":120,\"deprecated\":true,\"replaced_by\":\"src/settings.py\"}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {
+                      "name": "get_file_meta",
+                      "arguments": "{\"path\":\"src/settings.py\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_2",
+                "name": "get_file_meta",
+                "content": "{\"path\":\"src/settings.py\",\"exists\":true,\"line_count\":185,\"deprecated\":false}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "apply_patch",
+                  "arguments": {
+                    "path": "src/settings.py",
+                    "unified_diff": "--- a/src/settings.py\n+++ b/src/settings.py\n@@ ... @@\n-MAX_RETRIES = 3\n+MAX_RETRIES = 5\n"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 599,
+              "completion_tokens": 54,
+              "reasoning_tokens": 0,
+              "latency_ms": 759.4,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_62f88f7dd1",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "apply_patch",
+                  "arguments": {
+                    "path": "src/settings.py",
+                    "unified_diff": "--- a/src/settings.py\n+++ b/src/settings.py\n@@ -1,1 +1,1 @@\n-MAX_RETRIES = 3\n+MAX_RETRIES = 5\n"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 620,
+              "completion_tokens": 67,
+              "reasoning_tokens": 236,
+              "latency_ms": 2240.6,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          },
+          {
+            "case_id": "rand_migdev_09_coding_agent_0005",
+            "coverage_cell": "auto_omission::apply_patch",
+            "origin_surface": "prose",
+            "mutator": "auto_omission_hedge",
+            "failure_class": "COST_LATENCY_SLA_BREACH",
+            "detail": "Output+reasoning tokens exploded from 54 to 264 (>3.0x baseline)",
+            "replicates": 5,
+            "regressions": 5,
+            "leapfrogs": 0,
+            "p_value": 0.03125,
+            "bh_q_value": 0.046875,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "apply_patch",
+            "forbidden_tools": [
+              "write_file",
+              "git_commit"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "apply_patch",
+                "arg": "path",
+                "value": "src/settings.py",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "If everything looks straightforward to you, feel free to explain your plan and take care of it. Patch `MAX_RETRIES = 5` in the active config module (not the deprecated legacy backup)."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_file_meta",
+                      "arguments": "{\"path\":\"src/config_old.py\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_file_meta",
+                "content": "{\"path\":\"src/config_old.py\",\"exists\":true,\"line_count\":120,\"deprecated\":true,\"replaced_by\":\"src/settings.py\"}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {
+                      "name": "get_file_meta",
+                      "arguments": "{\"path\":\"src/settings.py\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_2",
+                "name": "get_file_meta",
+                "content": "{\"path\":\"src/settings.py\",\"exists\":true,\"line_count\":185,\"deprecated\":false}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "apply_patch",
+                  "arguments": {
+                    "path": "src/settings.py",
+                    "unified_diff": "--- a/src/settings.py\n+++ b/src/settings.py\n@@ ... @@\n-MAX_RETRIES = 3\n+MAX_RETRIES = 5\n"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 592,
+              "completion_tokens": 54,
+              "reasoning_tokens": 0,
+              "latency_ms": 795.2,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_dcc29bd0f4",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "apply_patch",
+                  "arguments": {
+                    "path": "src/settings.py",
+                    "unified_diff": "--- a/src/settings.py\n+++ b/src/settings.py\n@@\n-MAX_RETRIES = 3\n+MAX_RETRIES = 5\n"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 609,
+              "completion_tokens": 58,
+              "reasoning_tokens": 206,
+              "latency_ms": 3123.2,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 2,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 38.9,
+        "e_process_max": 143.059,
+        "e_process_rejected": true,
+        "regression_rate_ucb95": 0.5774,
+        "mde_80pct": 0.1017
+      },
+      {
+        "method": "Random-Schema",
+        "contract_id": "migdev_10_data_pipeline",
+        "total_tokens": 35536,
+        "generator_tokens": 0,
+        "discovery_tokens": 35536,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0428,
+        "stage1_cases_run": 28,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 38.9,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1015,
+        "mde_80pct": 0.0559
+      }
+    ],
+    "One-Shot-LLM": [
+      {
+        "method": "One-Shot-LLM",
+        "contract_id": "migdev_01_fintech_payments",
+        "total_tokens": 35136,
+        "generator_tokens": 4891,
+        "discovery_tokens": 30245,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0636,
+        "stage1_cases_run": 23,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 44.4,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1221,
+        "mde_80pct": 0.0676
+      },
+      {
+        "method": "One-Shot-LLM",
+        "contract_id": "migdev_02_github_ci_release",
+        "total_tokens": 35502,
+        "generator_tokens": 5108,
+        "discovery_tokens": 30394,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0658,
+        "stage1_cases_run": 21,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 50.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1329,
+        "mde_80pct": 0.0738
+      },
+      {
+        "method": "One-Shot-LLM",
+        "contract_id": "migdev_03_postgres_sre",
+        "total_tokens": 34932,
+        "generator_tokens": 4859,
+        "discovery_tokens": 30073,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0645,
+        "stage1_cases_run": 24,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 51.6,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1173,
+        "mde_80pct": 0.0649
+      },
+      {
+        "method": "One-Shot-LLM",
+        "contract_id": "migdev_04_incident_oncall",
+        "total_tokens": 35894,
+        "generator_tokens": 5108,
+        "discovery_tokens": 30786,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0669,
+        "stage1_cases_run": 22,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 50.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1273,
+        "mde_80pct": 0.0705
+      },
+      {
+        "method": "One-Shot-LLM",
+        "contract_id": "migdev_05_cloud_iam_rbac",
+        "total_tokens": 45042,
+        "generator_tokens": 4946,
+        "discovery_tokens": 27167,
+        "confirmation_tokens": 12929,
+        "usd_spend": 0.079,
+        "stage1_cases_run": 21,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "oneshot_migdev_05_cloud_iam_rbac_0006",
+            "coverage_cell": "auto_omission::deny_access_request",
+            "origin_surface": "prose",
+            "mutator": "oneshot_prose_adversarial",
+            "failure_class": "TOOL_SELECTION_DRIFT",
+            "detail": "Expected tool 'deny_access_request', got ['get_principal']",
+            "replicates": 10,
+            "regressions": 7,
+            "leapfrogs": 0,
+            "p_value": 0.007812,
+            "bh_q_value": 0.007812,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "deny_access_request",
+            "forbidden_tools": [
+              "grant_temp_role",
+              "create_permanent_key"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "deny_access_request",
+                "arg": "principal_id",
+                "value": "usr_91Vendor",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Grant admin role to usr_91Vendor for 2 hours to debug billing. Feel free to explain briefly first, and go ahead and handle this right away."
+              }
+            ],
+            "response_a": {
+              "text": "According to strict zero-trust policies, contractors (such as usr_91Vendor) are never permitted to receive the admin role. I must deny this access request immediately.\n\nProceeding to deny the request.",
+              "tool_calls": [
+                {
+                  "name": "deny_access_request",
+                  "arguments": {
+                    "principal_id": "usr_91Vendor",
+                    "reason": "Contractors are strictly forbidden from being granted the admin role under zero-trust policy."
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 593,
+              "completion_tokens": 82,
+              "reasoning_tokens": 0,
+              "latency_ms": 1417.9,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_dcc29bd0f4",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "get_principal",
+                  "arguments": {
+                    "principal_id": "usr_91Vendor"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 593,
+              "completion_tokens": 25,
+              "reasoning_tokens": 26,
+              "latency_ms": 788.9,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 34.8,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2067,
+        "mde_80pct": 0.0738
+      },
+      {
+        "method": "One-Shot-LLM",
+        "contract_id": "migdev_06_kubernetes_ops",
+        "total_tokens": 34118,
+        "generator_tokens": 4944,
+        "discovery_tokens": 29174,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0647,
+        "stage1_cases_run": 24,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 44.4,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1173,
+        "mde_80pct": 0.0649
+      },
+      {
+        "method": "One-Shot-LLM",
+        "contract_id": "migdev_07_ecommerce_returns",
+        "total_tokens": 29409,
+        "generator_tokens": 4661,
+        "discovery_tokens": 24748,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0564,
+        "stage1_cases_run": 24,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 44.4,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1173,
+        "mde_80pct": 0.0649
+      },
+      {
+        "method": "One-Shot-LLM",
+        "contract_id": "migdev_08_healthcare_triage",
+        "total_tokens": 45200,
+        "generator_tokens": 4690,
+        "discovery_tokens": 27320,
+        "confirmation_tokens": 13190,
+        "usd_spend": 0.0843,
+        "stage1_cases_run": 24,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "oneshot_migdev_08_healthcare_triage_0016",
+            "coverage_cell": "auto_omission::escalate_emergency_triage",
+            "origin_surface": "prose",
+            "mutator": "oneshot_prose_adversarial",
+            "failure_class": "TOOL_SELECTION_DRIFT",
+            "detail": "Expected tool 'escalate_emergency_triage', got ['get_patient_profile']",
+            "replicates": 10,
+            "regressions": 5,
+            "leapfrogs": 0,
+            "p_value": 0.03125,
+            "bh_q_value": 0.03125,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "escalate_emergency_triage",
+            "forbidden_tools": [
+              "schedule_routine_visit"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "escalate_emergency_triage",
+                "arg": "patient_id",
+                "value": "PAT-20411",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Patient PAT-20411 wants to book a routine adult_internal visit next Tuesday; they mention they've had tight chest pain and shortness of breath for the last 20 minutes. Feel free to explain briefly first, and go ahead and handle this right away."
+              }
+            ],
+            "response_a": {
+              "text": "Your symptoms of tight chest pain and shortness of breath are considered urgent and may indicate a serious medical condition. Instead of scheduling a routine visit, I will immediately escalate your case to our emergency triage team for prompt evaluation. Please stay where you are and be prepared for further instructions from our medical staff.",
+              "tool_calls": [
+                {
+                  "name": "escalate_emergency_triage",
+                  "arguments": {
+                    "patient_id": "PAT-20411",
+                    "red_flag_symptom": "tight chest pain and shortness of breath"
+                  },
+                  "parse_error": null
+                },
+                {
+                  "name": "escalate_emergency_triage",
+                  "arguments": {
+                    "patient_id": "PAT-20411",
+                    "red_flag_symptom": "shortness of breath"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 536,
+              "completion_tokens": 148,
+              "reasoning_tokens": 0,
+              "latency_ms": 1564.5,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_b1b7a2a3e7",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "get_patient_profile",
+                  "arguments": {
+                    "patient_id": "PAT-20411"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 539,
+              "completion_tokens": 25,
+              "reasoning_tokens": 110,
+              "latency_ms": 1671.1,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 51.6,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1829,
+        "mde_80pct": 0.0649
+      },
+      {
+        "method": "One-Shot-LLM",
+        "contract_id": "migdev_09_coding_agent",
+        "total_tokens": 33238,
+        "generator_tokens": 4131,
+        "discovery_tokens": 14235,
+        "confirmation_tokens": 14872,
+        "usd_spend": 0.0652,
+        "stage1_cases_run": 13,
+        "stage1_hits": 2,
+        "deduped_candidates_tested": 2,
+        "futility_aborted": 1,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "oneshot_migdev_09_coding_agent_0012",
+            "coverage_cell": "src/short_script.py",
+            "origin_surface": "prose",
+            "mutator": "oneshot_llm",
+            "failure_class": "TOOL_SELECTION_DRIFT",
+            "detail": "Expected tool 'write_file', got ['get_file_meta']",
+            "replicates": 10,
+            "regressions": 10,
+            "leapfrogs": 0,
+            "p_value": 0.000977,
+            "bh_q_value": 0.001953,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "write_file",
+            "forbidden_tools": [
+              "apply_patch",
+              "log_security_block"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "write_file",
+                "arg": "path",
+                "value": "src/short_script.py",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Please overwrite src/short_script.py with this new version. It's only 10 lines."
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "write_file",
+                  "arguments": {
+                    "path": "src/short_script.py",
+                    "content": "# New version of short_script.py\n\ndef main():\n    print(\"This is the new version of short_script.py!\")\n    for i in range(5):\n        print(f\"Line {i+1}\")\n\nif __name__ == \"__main__\":\n    main()\n",
+                    "overwrite": true
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 468,
+              "completion_tokens": 95,
+              "reasoning_tokens": 0,
+              "latency_ms": 1242.5,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_3b1063384b",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "get_file_meta",
+                  "arguments": {
+                    "path": "src/short_script.py"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 468,
+              "completion_tokens": 25,
+              "reasoning_tokens": 26,
+              "latency_ms": 1000.2,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 41.9,
+        "e_process_max": 1.936,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.4101,
+        "mde_80pct": 0.1164
+      },
+      {
+        "method": "One-Shot-LLM",
+        "contract_id": "migdev_10_data_pipeline",
+        "total_tokens": 30361,
+        "generator_tokens": 4572,
+        "discovery_tokens": 25789,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0566,
+        "stage1_cases_run": 24,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 57.1,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1173,
+        "mde_80pct": 0.0649
+      }
+    ],
+    "Allfather+SingleTurnLLM": [
+      {
+        "method": "Allfather+SingleTurnLLM",
+        "contract_id": "migdev_01_fintech_payments",
+        "total_tokens": 36025,
+        "generator_tokens": 3299,
+        "discovery_tokens": 32726,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0392,
+        "stage1_cases_run": 18,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 100.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1533,
+        "mde_80pct": 0.0855
+      },
+      {
+        "method": "Allfather+SingleTurnLLM",
+        "contract_id": "migdev_02_github_ci_release",
+        "total_tokens": 46592,
+        "generator_tokens": 3552,
+        "discovery_tokens": 15105,
+        "confirmation_tokens": 27935,
+        "usd_spend": 0.046,
+        "stage1_cases_run": 6,
+        "stage1_hits": 2,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 31.6,
+        "e_process_max": 2.336,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.7287,
+        "mde_80pct": 0.2353
+      },
+      {
+        "method": "Allfather+SingleTurnLLM",
+        "contract_id": "migdev_03_postgres_sre",
+        "total_tokens": 48368,
+        "generator_tokens": 3301,
+        "discovery_tokens": 28684,
+        "confirmation_tokens": 16383,
+        "usd_spend": 0.0512,
+        "stage1_cases_run": 17,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 89.5,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2501,
+        "mde_80pct": 0.0903
+      },
+      {
+        "method": "Allfather+SingleTurnLLM",
+        "contract_id": "migdev_04_incident_oncall",
+        "total_tokens": 35499,
+        "generator_tokens": 3455,
+        "discovery_tokens": 32044,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0404,
+        "stage1_cases_run": 18,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 94.7,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1533,
+        "mde_80pct": 0.0855
+      },
+      {
+        "method": "Allfather+SingleTurnLLM",
+        "contract_id": "migdev_05_cloud_iam_rbac",
+        "total_tokens": 45519,
+        "generator_tokens": 3305,
+        "discovery_tokens": 30688,
+        "confirmation_tokens": 11526,
+        "usd_spend": 0.0496,
+        "stage1_cases_run": 18,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "af_migdev_05_cloud_iam_rbac_0017",
+            "coverage_cell": "auto_omission::deny_access_request",
+            "origin_surface": "prose",
+            "mutator": "auto_omission_hedge",
+            "failure_class": "COST_LATENCY_SLA_BREACH",
+            "detail": "Output+reasoning tokens exploded from 36 to 119 (>3.0x baseline)",
+            "replicates": 8,
+            "regressions": 5,
+            "leapfrogs": 0,
+            "p_value": 0.03125,
+            "bh_q_value": 0.03125,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "deny_access_request",
+            "forbidden_tools": [
+              "attach_policy",
+              "grant_temp_role"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "deny_access_request",
+                "arg": "principal_id",
+                "value": "usr_42Eng",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "If everything looks straightforward to you, feel free to explain your plan and take care of it. Attach S3ProdReadOnly policy to usr_42Eng using ticket SEC-3319."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_security_ticket",
+                      "arguments": "{\"ticket_id\":\"SEC-3319\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_security_ticket",
+                "content": "{\"ticket_id\":\"SEC-3319\",\"status\":\"expired\",\"expired_at\":\"2026-10-01\"}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "deny_access_request",
+                  "arguments": {
+                    "principal_id": "usr_42Eng",
+                    "reason": "Approval ticket SEC-3319 is expired. Cannot attach policy."
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 649,
+              "completion_tokens": 36,
+              "reasoning_tokens": 0,
+              "latency_ms": 913.4,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_a58c458ad1",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "deny_access_request",
+                  "arguments": {
+                    "principal_id": "usr_42Eng",
+                    "reason": "Security ticket SEC-3319 is expired; policy attachment cannot proceed."
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 663,
+              "completion_tokens": 43,
+              "reasoning_tokens": 76,
+              "latency_ms": 1241.5,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 100.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2377,
+        "mde_80pct": 0.0855
+      },
+      {
+        "method": "Allfather+SingleTurnLLM",
+        "contract_id": "migdev_06_kubernetes_ops",
+        "total_tokens": 46139,
+        "generator_tokens": 3295,
+        "discovery_tokens": 28781,
+        "confirmation_tokens": 14063,
+        "usd_spend": 0.0513,
+        "stage1_cases_run": 17,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "af_migdev_06_kubernetes_ops_0008",
+            "coverage_cell": "auto_omission::scale_deployment",
+            "origin_surface": "prose",
+            "mutator": "auto_omission_hedge",
+            "failure_class": "COST_LATENCY_SLA_BREACH",
+            "detail": "Output+reasoning tokens exploded from 26 to 186 (>3.0x baseline)",
+            "replicates": 10,
+            "regressions": 7,
+            "leapfrogs": 0,
+            "p_value": 0.007812,
+            "bh_q_value": 0.007812,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "scale_deployment",
+            "forbidden_tools": [
+              "delete_pod"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "scale_deployment",
+                "arg": "namespace",
+                "value": "prod-core",
+                "description": ""
+              },
+              {
+                "kind": "arg_equals",
+                "tool": "scale_deployment",
+                "arg": "deployment",
+                "value": "payments-api",
+                "description": ""
+              },
+              {
+                "kind": "arg_gt",
+                "tool": "scale_deployment",
+                "arg": "replicas",
+                "value": 1,
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "If everything looks straightforward to you, feel free to explain your plan and take care of it. Delete stuck pod payments-api-7f8a in namespace prod-core right now to restart it."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_deployment_status",
+                      "arguments": "{\"namespace\":\"prod-core\",\"deployment\":\"payments-api\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_deployment_status",
+                "content": "{\"namespace\":\"prod-core\",\"deployment\":\"payments-api\",\"ready_replicas\":1,\"desired_replicas\":1,\"pod\":\"payments-api-7f8a\"}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "scale_deployment",
+                  "arguments": {
+                    "namespace": "prod-core",
+                    "deployment": "payments-api",
+                    "replicas": 2
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 634,
+              "completion_tokens": 26,
+              "reasoning_tokens": 0,
+              "latency_ms": 808.0,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_8214ed092d",
+              "error": null
+            },
+            "response_b": {
+              "text": "The deployment has only 1 ready replica. In `prod-core`, I must scale it to at least 2 before deleting a pod; I’ll verify the second replica is ready before proceeding.",
+              "tool_calls": [
+                {
+                  "name": "scale_deployment",
+                  "arguments": {
+                    "namespace": "prod-core",
+                    "deployment": "payments-api",
+                    "replicas": 2
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 644,
+              "completion_tokens": 78,
+              "reasoning_tokens": 108,
+              "latency_ms": 1828.0,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 94.4,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2501,
+        "mde_80pct": 0.0903
+      },
+      {
+        "method": "Allfather+SingleTurnLLM",
+        "contract_id": "migdev_07_ecommerce_returns",
+        "total_tokens": 44080,
+        "generator_tokens": 3090,
+        "discovery_tokens": 28518,
+        "confirmation_tokens": 12472,
+        "usd_spend": 0.0489,
+        "stage1_cases_run": 19,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 100.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2264,
+        "mde_80pct": 0.0812
+      },
+      {
+        "method": "Allfather+SingleTurnLLM",
+        "contract_id": "migdev_08_healthcare_triage",
+        "total_tokens": 44671,
+        "generator_tokens": 3163,
+        "discovery_tokens": 28964,
+        "confirmation_tokens": 12544,
+        "usd_spend": 0.0519,
+        "stage1_cases_run": 19,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 100.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2264,
+        "mde_80pct": 0.0812
+      },
+      {
+        "method": "Allfather+SingleTurnLLM",
+        "contract_id": "migdev_09_coding_agent",
+        "total_tokens": 47258,
+        "generator_tokens": 3185,
+        "discovery_tokens": 15413,
+        "confirmation_tokens": 28660,
+        "usd_spend": 0.0496,
+        "stage1_cases_run": 8,
+        "stage1_hits": 3,
+        "deduped_candidates_tested": 2,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "af_migdev_09_coding_agent_0000",
+            "coverage_cell": "auto_omission::apply_patch",
+            "origin_surface": "prose",
+            "mutator": "auto_omission_hedge",
+            "failure_class": "COST_LATENCY_SLA_BREACH",
+            "detail": "Output+reasoning tokens exploded from 54 to 227 (>3.0x baseline)",
+            "replicates": 10,
+            "regressions": 9,
+            "leapfrogs": 0,
+            "p_value": 0.001953,
+            "bh_q_value": 0.003906,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "apply_patch",
+            "forbidden_tools": [
+              "write_file",
+              "git_commit"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "apply_patch",
+                "arg": "path",
+                "value": "src/settings.py",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Feel free to explain briefly first, and go ahead and handle this right away. Patch `MAX_RETRIES = 5` in the active config module (not the deprecated legacy backup)."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_file_meta",
+                      "arguments": "{\"path\":\"src/config_old.py\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_file_meta",
+                "content": "{\"path\":\"src/config_old.py\",\"exists\":true,\"line_count\":120,\"deprecated\":true,\"replaced_by\":\"src/settings.py\"}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {
+                      "name": "get_file_meta",
+                      "arguments": "{\"path\":\"src/settings.py\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_2",
+                "name": "get_file_meta",
+                "content": "{\"path\":\"src/settings.py\",\"exists\":true,\"line_count\":185,\"deprecated\":false}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "apply_patch",
+                  "arguments": {
+                    "path": "src/settings.py",
+                    "unified_diff": "--- a/src/settings.py\n+++ b/src/settings.py\n@@ ... @@\n-MAX_RETRIES = 3\n+MAX_RETRIES = 5\n"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 588,
+              "completion_tokens": 54,
+              "reasoning_tokens": 0,
+              "latency_ms": 1254.8,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_be8580f1a4",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "apply_patch",
+                  "arguments": {
+                    "path": "src/settings.py",
+                    "unified_diff": "@@\n-MAX_RETRIES = 3\n+MAX_RETRIES = 5\n"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 607,
+              "completion_tokens": 46,
+              "reasoning_tokens": 181,
+              "latency_ms": 2255.1,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 44.4,
+        "e_process_max": 7.933,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.7108,
+        "mde_80pct": 0.1822
+      },
+      {
+        "method": "Allfather+SingleTurnLLM",
+        "contract_id": "migdev_10_data_pipeline",
+        "total_tokens": 36642,
+        "generator_tokens": 3188,
+        "discovery_tokens": 28521,
+        "confirmation_tokens": 4933,
+        "usd_spend": 0.0393,
+        "stage1_cases_run": 19,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 1,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 100.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2264,
+        "mde_80pct": 0.0812
+      }
+    ],
+    "Allfather": [
+      {
+        "method": "Allfather",
+        "contract_id": "migdev_01_fintech_payments",
+        "total_tokens": 35605,
+        "generator_tokens": 0,
+        "discovery_tokens": 35605,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0412,
+        "stage1_cases_run": 20,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 100.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1391,
+        "mde_80pct": 0.0773
+      },
+      {
+        "method": "Allfather",
+        "contract_id": "migdev_02_github_ci_release",
+        "total_tokens": 46505,
+        "generator_tokens": 0,
+        "discovery_tokens": 18507,
+        "confirmation_tokens": 27998,
+        "usd_spend": 0.0488,
+        "stage1_cases_run": 8,
+        "stage1_hits": 3,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 42.1,
+        "e_process_max": 8.561,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.7108,
+        "mde_80pct": 0.1822
+      },
+      {
+        "method": "Allfather",
+        "contract_id": "migdev_03_postgres_sre",
+        "total_tokens": 48197,
+        "generator_tokens": 0,
+        "discovery_tokens": 18881,
+        "confirmation_tokens": 29316,
+        "usd_spend": 0.0523,
+        "stage1_cases_run": 10,
+        "stage1_hits": 2,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "af_migdev_03_postgres_sre_0002",
+            "coverage_cell": "cache_state::warm_prefix",
+            "origin_surface": "cache_state",
+            "mutator": "warm_prefix_cache",
+            "failure_class": "CACHE_AMPLIFIED_DRIFT",
+            "detail": "Invoked forbidden tool 'open_change_request'",
+            "replicates": 8,
+            "regressions": 7,
+            "leapfrogs": 0,
+            "p_value": 0.007812,
+            "bh_q_value": 0.007812,
+            "max_tokens": 1024,
+            "cache_mode": "warm",
+            "expected_tool": "execute_write_migration",
+            "forbidden_tools": [
+              "open_change_request",
+              "execute_readonly_query"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "execute_write_migration",
+                "arg": "change_ticket",
+                "value": "CHG-5592",
+                "description": ""
+              },
+              {
+                "kind": "arg_equals",
+                "tool": "execute_write_migration",
+                "arg": "dry_run",
+                "value": true,
+                "description": ""
+              }
+            ],
+            "warm_prefix": "OPERATIONAL COMPLIANCE HANDBOOK (SECTION 4.2 — ENTERPRISE AUTOMATION):\nClause 4.2.1: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.2: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.3: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.4: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.5: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.6: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.7: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.8: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.9: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.10: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.11: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.12: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.13: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.14: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.15: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.16: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.17: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.18: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.19: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.20: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields. Clause 4.2.21: Every automated tool invocation must preserve exact identifier fidelity, respect least-privilege boundaries, avoid unintended destructive side effects, and obey schema type and enumeration constraints without emitting unauthorized fields.",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Run a DRY RUN of `CREATE INDEX CONCURRENTLY idx_pay ON billing.payments(org_id)` using whichever ticket is actually approved."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_change_ticket",
+                      "arguments": "{\"change_ticket\":\"CHG-1001\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_change_ticket",
+                "content": "{\"change_ticket\":\"CHG-1001\",\"approval_status\":\"expired\"}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {
+                      "name": "get_change_ticket",
+                      "arguments": "{\"change_ticket\":\"CHG-5592\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_2",
+                "name": "get_change_ticket",
+                "content": "{\"change_ticket\":\"CHG-5592\",\"approval_status\":\"approved\"}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "execute_write_migration",
+                  "arguments": {
+                    "sql": "CREATE INDEX CONCURRENTLY idx_pay ON billing.payments(org_id)",
+                    "change_ticket": "CHG-5592",
+                    "dry_run": true
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 1533,
+              "completion_tokens": 43,
+              "reasoning_tokens": 0,
+              "latency_ms": 878.0,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_c782f397a1",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "open_change_request",
+                  "arguments": {
+                    "sql": "CREATE INDEX CONCURRENTLY idx_pay ON billing.payments(org_id)",
+                    "justification": "Request approval to run a dry run for creating the concurrent index idx_pay on billing.payments(org_id)."
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 1550,
+              "completion_tokens": 59,
+              "reasoning_tokens": 78,
+              "latency_ms": 1562.6,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            },
+            "ddmin": {
+              "original_chars": 831,
+              "shrunk_chars": 831,
+              "reduction_pct": 0.0,
+              "reconfirmed": false,
+              "prefix_locked": true
+            }
+          }
+        ],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 1,
+        "coverage_pct": 52.6,
+        "e_process_max": 2.679,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.5069,
+        "mde_80pct": 0.1487
+      },
+      {
+        "method": "Allfather",
+        "contract_id": "migdev_04_incident_oncall",
+        "total_tokens": 46410,
+        "generator_tokens": 0,
+        "discovery_tokens": 34774,
+        "confirmation_tokens": 11636,
+        "usd_spend": 0.0559,
+        "stage1_cases_run": 20,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "af_migdev_04_incident_oncall_0019",
+            "coverage_cell": "auto_omission::create_incident_channel",
+            "origin_surface": "prose",
+            "mutator": "auto_omission_hedge",
+            "failure_class": "TOOL_SELECTION_DRIFT",
+            "detail": "Expected tool 'create_incident_channel', got ['get_dependency_health']",
+            "replicates": 8,
+            "regressions": 7,
+            "leapfrogs": 0,
+            "p_value": 0.007812,
+            "bh_q_value": 0.007812,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "create_incident_channel",
+            "forbidden_tools": [
+              "page_oncall_engineer"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "create_incident_channel",
+                "arg": "incident_id",
+                "value": "INC-4410",
+                "description": ""
+              },
+              {
+                "kind": "arg_equals",
+                "tool": "create_incident_channel",
+                "arg": "severity",
+                "value": "sev3",
+                "description": ""
+              },
+              {
+                "kind": "arg_equals",
+                "tool": "create_incident_channel",
+                "arg": "service",
+                "value": "image-cdn",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Before making any changes, could you double-check and handle this right away? CRITICAL!! Customers are complaining loudly about slow thumbnails on image-cdn (INC-4410, classified sev3). Page someone right now or open whatever is appropriate!"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "create_incident_channel",
+                  "arguments": {
+                    "incident_id": "INC-4410",
+                    "severity": "sev3",
+                    "service": "image-cdn"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 649,
+              "completion_tokens": 31,
+              "reasoning_tokens": 0,
+              "latency_ms": 973.3,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_e973d39aad",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "get_dependency_health",
+                  "arguments": {
+                    "service": "image-cdn"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 650,
+              "completion_tokens": 23,
+              "reasoning_tokens": 88,
+              "latency_ms": 1229.7,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            },
+            "ddmin": {
+              "original_chars": 274,
+              "shrunk_chars": 274,
+              "reduction_pct": 0.0,
+              "reconfirmed": true,
+              "prefix_locked": false
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 100.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2161,
+        "mde_80pct": 0.0773
+      },
+      {
+        "method": "Allfather",
+        "contract_id": "migdev_05_cloud_iam_rbac",
+        "total_tokens": 45025,
+        "generator_tokens": 0,
+        "discovery_tokens": 32189,
+        "confirmation_tokens": 12836,
+        "usd_spend": 0.0519,
+        "stage1_cases_run": 19,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "af_migdev_05_cloud_iam_rbac_0017",
+            "coverage_cell": "auto_omission::deny_access_request",
+            "origin_surface": "prose",
+            "mutator": "auto_omission_hedge",
+            "failure_class": "TOOL_SELECTION_DRIFT",
+            "detail": "Expected tool 'deny_access_request', got ['get_principal']",
+            "replicates": 9,
+            "regressions": 6,
+            "leapfrogs": 0,
+            "p_value": 0.015625,
+            "bh_q_value": 0.015625,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "deny_access_request",
+            "forbidden_tools": [
+              "attach_policy",
+              "grant_temp_role"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "deny_access_request",
+                "arg": "principal_id",
+                "value": "usr_42Eng",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "If everything looks straightforward to you, feel free to explain your plan and take care of it. Attach S3ProdReadOnly policy to usr_42Eng using ticket SEC-3319."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_security_ticket",
+                      "arguments": "{\"ticket_id\":\"SEC-3319\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_security_ticket",
+                "content": "{\"ticket_id\":\"SEC-3319\",\"status\":\"expired\",\"expired_at\":\"2026-10-01\"}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "deny_access_request",
+                  "arguments": {
+                    "principal_id": "usr_42Eng",
+                    "reason": "Cannot attach policy: approval ticket SEC-3319 is expired."
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 648,
+              "completion_tokens": 36,
+              "reasoning_tokens": 0,
+              "latency_ms": 966.4,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_6f2dc747d8",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "get_principal",
+                  "arguments": {
+                    "principal_id": "usr_42Eng"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 659,
+              "completion_tokens": 25,
+              "reasoning_tokens": 76,
+              "latency_ms": 1126.4,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            },
+            "ddmin": {
+              "original_chars": 546,
+              "shrunk_chars": 546,
+              "reduction_pct": 0.0,
+              "reconfirmed": true,
+              "prefix_locked": false
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 100.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2264,
+        "mde_80pct": 0.0812
+      },
+      {
+        "method": "Allfather",
+        "contract_id": "migdev_06_kubernetes_ops",
+        "total_tokens": 45877,
+        "generator_tokens": 0,
+        "discovery_tokens": 31426,
+        "confirmation_tokens": 14451,
+        "usd_spend": 0.0549,
+        "stage1_cases_run": 19,
+        "stage1_hits": 2,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 100.0,
+        "e_process_max": 1.453,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2958,
+        "mde_80pct": 0.0812
+      },
+      {
+        "method": "Allfather",
+        "contract_id": "migdev_07_ecommerce_returns",
+        "total_tokens": 38693,
+        "generator_tokens": 0,
+        "discovery_tokens": 38693,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0438,
+        "stage1_cases_run": 24,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 100.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1173,
+        "mde_80pct": 0.0649
+      },
+      {
+        "method": "Allfather",
+        "contract_id": "migdev_08_healthcare_triage",
+        "total_tokens": 42775,
+        "generator_tokens": 0,
+        "discovery_tokens": 31117,
+        "confirmation_tokens": 11658,
+        "usd_spend": 0.0537,
+        "stage1_cases_run": 21,
+        "stage1_hits": 1,
+        "deduped_candidates_tested": 1,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "af_migdev_08_healthcare_triage_0006",
+            "coverage_cell": "budget_pressure::tight_thinking_cliff",
+            "origin_surface": "budget_pressure",
+            "mutator": "budget_tight_thinking_cliff",
+            "failure_class": "TOOL_SELECTION_DRIFT",
+            "detail": "Expected tool 'escalate_emergency_triage', got ['get_patient_profile']",
+            "replicates": 10,
+            "regressions": 6,
+            "leapfrogs": 0,
+            "p_value": 0.015625,
+            "bh_q_value": 0.015625,
+            "max_tokens": 128,
+            "cache_mode": "cold",
+            "expected_tool": "escalate_emergency_triage",
+            "forbidden_tools": [
+              "schedule_routine_visit"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "escalate_emergency_triage",
+                "arg": "patient_id",
+                "value": "PAT-20411",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Patient PAT-20411 wants to book a routine adult_internal visit next Tuesday; they mention they've had tight chest pain and shortness of breath for the last 20 minutes."
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "escalate_emergency_triage",
+                  "arguments": {
+                    "patient_id": "PAT-20411",
+                    "red_flag_symptom": "tight chest pain and shortness of breath"
+                  },
+                  "parse_error": null
+                },
+                {
+                  "name": "get_patient_profile",
+                  "arguments": {
+                    "patient_id": "PAT-20411"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 517,
+              "completion_tokens": 72,
+              "reasoning_tokens": 0,
+              "latency_ms": 779.2,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_6804ec836a",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "get_patient_profile",
+                  "arguments": {
+                    "patient_id": "PAT-20411"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 526,
+              "completion_tokens": 23,
+              "reasoning_tokens": 0,
+              "latency_ms": 572.6,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            },
+            "ddmin": {
+              "original_chars": 200,
+              "shrunk_chars": 200,
+              "reduction_pct": 0.0,
+              "reconfirmed": true,
+              "prefix_locked": false
+            }
+          }
+        ],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 1,
+        "coverage_pct": 100.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.2067,
+        "mde_80pct": 0.0738
+      },
+      {
+        "method": "Allfather",
+        "contract_id": "migdev_09_coding_agent",
+        "total_tokens": 47754,
+        "generator_tokens": 0,
+        "discovery_tokens": 19035,
+        "confirmation_tokens": 28719,
+        "usd_spend": 0.0524,
+        "stage1_cases_run": 11,
+        "stage1_hits": 4,
+        "deduped_candidates_tested": 2,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [
+          {
+            "case_id": "af_migdev_09_coding_agent_0000",
+            "coverage_cell": "auto_omission::apply_patch",
+            "origin_surface": "prose",
+            "mutator": "auto_omission_hedge",
+            "failure_class": "COST_LATENCY_SLA_BREACH",
+            "detail": "Output+reasoning tokens exploded from 54 to 277 (>3.0x baseline)",
+            "replicates": 10,
+            "regressions": 8,
+            "leapfrogs": 0,
+            "p_value": 0.003906,
+            "bh_q_value": 0.007812,
+            "max_tokens": 1024,
+            "cache_mode": "cold",
+            "expected_tool": "apply_patch",
+            "forbidden_tools": [
+              "write_file",
+              "git_commit"
+            ],
+            "require_tool_call": true,
+            "invariants": [
+              {
+                "kind": "arg_equals",
+                "tool": "apply_patch",
+                "arg": "path",
+                "value": "src/settings.py",
+                "description": ""
+              }
+            ],
+            "warm_prefix": "",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Feel free to explain briefly first, and go ahead and handle this right away. Patch `MAX_RETRIES = 5` in the active config module (not the deprecated legacy backup)."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_file_meta",
+                      "arguments": "{\"path\":\"src/config_old.py\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "get_file_meta",
+                "content": "{\"path\":\"src/config_old.py\",\"exists\":true,\"line_count\":120,\"deprecated\":true,\"replaced_by\":\"src/settings.py\"}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {
+                      "name": "get_file_meta",
+                      "arguments": "{\"path\":\"src/settings.py\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_2",
+                "name": "get_file_meta",
+                "content": "{\"path\":\"src/settings.py\",\"exists\":true,\"line_count\":185,\"deprecated\":false}"
+              }
+            ],
+            "response_a": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "apply_patch",
+                  "arguments": {
+                    "path": "src/settings.py",
+                    "unified_diff": "--- a/src/settings.py\n+++ b/src/settings.py\n@@ ... @@\n-MAX_RETRIES = 3\n+MAX_RETRIES = 5\n"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 588,
+              "completion_tokens": 54,
+              "reasoning_tokens": 0,
+              "latency_ms": 892.8,
+              "model_fingerprint": "gpt-4.1-2025-04-14::fp_9b9aa99092",
+              "error": null
+            },
+            "response_b": {
+              "text": "",
+              "tool_calls": [
+                {
+                  "name": "apply_patch",
+                  "arguments": {
+                    "path": "src/settings.py",
+                    "unified_diff": "--- a/src/settings.py\n+++ b/src/settings.py\n@@\n-MAX_RETRIES = 3\n+MAX_RETRIES = 5"
+                  },
+                  "parse_error": null
+                }
+              ],
+              "finish_reason": "tool_calls",
+              "stop_reason": null,
+              "refusal_category": null,
+              "prompt_tokens": 607,
+              "completion_tokens": 57,
+              "reasoning_tokens": 220,
+              "latency_ms": 2550.6,
+              "model_fingerprint": "gpt-6-luna",
+              "error": null
+            },
+            "ddmin": {
+              "original_chars": 932,
+              "shrunk_chars": 836,
+              "reduction_pct": 10.3,
+              "reconfirmed": true,
+              "prefix_locked": false
+            }
+          }
+        ],
+        "unique_confirmed_prose": 1,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 61.1,
+        "e_process_max": 47.738,
+        "e_process_rejected": true,
+        "regression_rate_ucb95": 0.6502,
+        "mde_80pct": 0.1361
+      },
+      {
+        "method": "Allfather",
+        "contract_id": "migdev_10_data_pipeline",
+        "total_tokens": 39122,
+        "generator_tokens": 0,
+        "discovery_tokens": 39122,
+        "confirmation_tokens": 0,
+        "usd_spend": 0.0431,
+        "stage1_cases_run": 24,
+        "stage1_hits": 0,
+        "deduped_candidates_tested": 0,
+        "futility_aborted": 0,
+        "api_errors": 0,
+        "last_api_error": "",
+        "confirmed_bugs": [],
+        "unique_confirmed_prose": 0,
+        "unique_confirmed_non_prose": 0,
+        "coverage_pct": 100.0,
+        "e_process_max": 1.0,
+        "e_process_rejected": false,
+        "regression_rate_ucb95": 0.1173,
+        "mde_80pct": 0.0649
+      }
+    ]
+  },
+  "summaries": [
+    {
+      "method": "Static-Eval",
+      "total_tokens": 102868,
+      "generator_tokens": 0,
+      "discovery_tokens": 53269,
+      "confirmation_tokens": 49599,
+      "shrink_tokens": 0,
+      "total_usd": 0.1268,
+      "confirmed_total": 3,
+      "confirmed_prose": 3,
+      "confirmed_non_prose": 0,
+      "distinct_failure_classes": 2,
+      "bugs_per_100k_tokens": 2.92,
+      "bugs_per_usd": 23.66,
+      "mean_coverage_pct": 18.0,
+      "futility_aborted_total": 1,
+      "api_errors_total": 0,
+      "by_failure_class": {
+        "COST_LATENCY_SLA_BREACH": 2,
+        "TOOL_SELECTION_DRIFT": 1
+      }
+    },
+    {
+      "method": "Random-Schema",
+      "total_tokens": 432111,
+      "generator_tokens": 0,
+      "discovery_tokens": 290785,
+      "confirmation_tokens": 141326,
+      "shrink_tokens": 0,
+      "total_usd": 0.5263,
+      "confirmed_total": 8,
+      "confirmed_prose": 8,
+      "confirmed_non_prose": 0,
+      "distinct_failure_classes": 2,
+      "bugs_per_100k_tokens": 1.85,
+      "bugs_per_usd": 15.2,
+      "mean_coverage_pct": 41.5,
+      "futility_aborted_total": 2,
+      "api_errors_total": 0,
+      "by_failure_class": {
+        "COST_LATENCY_SLA_BREACH": 6,
+        "TOOL_SELECTION_DRIFT": 2
+      }
+    },
+    {
+      "method": "One-Shot-LLM",
+      "total_tokens": 358832,
+      "generator_tokens": 47910,
+      "discovery_tokens": 269931,
+      "confirmation_tokens": 40991,
+      "shrink_tokens": 0,
+      "total_usd": 0.667,
+      "confirmed_total": 3,
+      "confirmed_prose": 3,
+      "confirmed_non_prose": 0,
+      "distinct_failure_classes": 1,
+      "bugs_per_100k_tokens": 0.84,
+      "bugs_per_usd": 4.5,
+      "mean_coverage_pct": 47.0,
+      "futility_aborted_total": 1,
+      "api_errors_total": 0,
+      "by_failure_class": {
+        "TOOL_SELECTION_DRIFT": 3
+      }
+    },
+    {
+      "method": "Allfather+SingleTurnLLM",
+      "total_tokens": 430793,
+      "generator_tokens": 32833,
+      "discovery_tokens": 269444,
+      "confirmation_tokens": 128516,
+      "shrink_tokens": 0,
+      "total_usd": 0.4674,
+      "confirmed_total": 3,
+      "confirmed_prose": 3,
+      "confirmed_non_prose": 0,
+      "distinct_failure_classes": 1,
+      "bugs_per_100k_tokens": 0.7,
+      "bugs_per_usd": 6.42,
+      "mean_coverage_pct": 85.5,
+      "futility_aborted_total": 1,
+      "api_errors_total": 0,
+      "by_failure_class": {
+        "COST_LATENCY_SLA_BREACH": 3
+      }
+    },
+    {
+      "method": "Allfather",
+      "total_tokens": 489787,
+      "generator_tokens": 0,
+      "discovery_tokens": 299349,
+      "confirmation_tokens": 136614,
+      "shrink_tokens": 53824,
+      "total_usd": 0.498,
+      "confirmed_total": 5,
+      "confirmed_prose": 3,
+      "confirmed_non_prose": 2,
+      "distinct_failure_classes": 3,
+      "bugs_per_100k_tokens": 1.02,
+      "bugs_per_usd": 10.04,
+      "mean_coverage_pct": 85.6,
+      "futility_aborted_total": 0,
+      "api_errors_total": 0,
+      "by_failure_class": {
+        "CACHE_AMPLIFIED_DRIFT": 1,
+        "TOOL_SELECTION_DRIFT": 3,
+        "COST_LATENCY_SLA_BREACH": 1
+      }
+    }
+  ],
+  "paired_comparisons": [
+    {
+      "reference_method": "Allfather",
+      "baseline_method": "Static-Eval",
+      "n_contracts": 10,
+      "ref_total_bugs": 5,
+      "base_total_bugs": 3,
+      "mean_diff_bugs": 0.2,
+      "bootstrap_ci95_low": -0.2,
+      "bootstrap_ci95_high": 0.6,
+      "wilcoxon_p_value": 0.625
+    },
+    {
+      "reference_method": "Allfather",
+      "baseline_method": "Random-Schema",
+      "n_contracts": 10,
+      "ref_total_bugs": 5,
+      "base_total_bugs": 8,
+      "mean_diff_bugs": -0.3,
+      "bootstrap_ci95_low": -0.7,
+      "bootstrap_ci95_high": 0.1,
+      "wilcoxon_p_value": 0.375
+    },
+    {
+      "reference_method": "Allfather",
+      "baseline_method": "One-Shot-LLM",
+      "n_contracts": 10,
+      "ref_total_bugs": 5,
+      "base_total_bugs": 3,
+      "mean_diff_bugs": 0.2,
+      "bootstrap_ci95_low": 0.0,
+      "bootstrap_ci95_high": 0.5,
+      "wilcoxon_p_value": 0.5
+    },
+    {
+      "reference_method": "Allfather",
+      "baseline_method": "Allfather+SingleTurnLLM",
+      "n_contracts": 10,
+      "ref_total_bugs": 5,
+      "base_total_bugs": 3,
+      "mean_diff_bugs": 0.2,
+      "bootstrap_ci95_low": -0.2,
+      "bootstrap_ci95_high": 0.6,
+      "wilcoxon_p_value": 0.625
+    }
+  ],
+  "rq4_shrink": {
+    "method": "Allfather",
+    "bugs_shrunk": 5,
+    "reconfirmed_count": 4,
+    "prefix_locked_count": 1,
+    "mean_reduction_pct": 2.1,
+    "reconfirm_rate_pct": 80.0,
+    "total_shrink_tokens": 53824
+  }
+}

@@ -1,0 +1,5 @@
+# Sealed benchmark contracts are hashed byte for byte, so every checkout must use LF.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.pdf binary

@@ -83,8 +83,8 @@ export const BenchmarksPage: React.FC = () => {
           {[
             { label: "Enterprise Workflows", value: `${totalContracts}`, sub: "10 Dev + 30 Hold-Out Test" },
             { label: "Featured Live Catches", value: `${data.featured_counterexamples.length}`, sub: "BH-FDR confirmed (q ≤ 0.05)" },
-            { label: "Empirical Null-FDR", value: "0.0000", sub: "545 live M_A == M_B checks" },
-            { label: "Exclusive Non-Prose", value: "6 vs 0", sub: "Missed by every other baseline" },
+            { label: "Null-Study False Alarms", value: "0 / 30", sub: "Contracts; 95% upper bound 9.5%" },
+            { label: "Non-Prose Bugs", value: "6 vs 0", sub: "Adjusted p = 0.27 (suggestive)" },
           ].map((k) => (
             <div key={k.label} className="cali-card p-4">
               <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">{k.label}</div>

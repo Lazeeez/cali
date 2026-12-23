@@ -90,14 +90,14 @@ const PIPELINE_STEPS = [
     title: "Verify",
     icon: ShieldCheck,
     summary:
-      "Fresh paired replicates with McNemar + BH-FDR (α = 0.05) and 0/4 futility stopping eliminate random jitter (0.0000 Null-FDR).",
+      "Fresh paired replicates with McNemar + BH-FDR (α = 0.05) and 0/4 futility stopping filter out random jitter.",
   },
   {
     num: "04",
     title: "Shrink & Export",
     icon: Scissors,
     summary:
-      "Prefix-locked ddmin minimizes failing traces, signs a SHA-256 .calidiff.json certificate, and exports Pytest, HTML, or CI gates.",
+      "Prefix-locked ddmin minimizes failing traces, writes a hash-sealed .calidiff.json certificate, and exports Pytest, HTML, or CI gates.",
   },
 ];
 
@@ -106,7 +106,7 @@ const QUICKSTART_TABS = [
     id: "capture",
     label: "1. Capture Agent",
     filename: "agent.py",
-    code: `pip install cali
+    code: `pip install "git+https://github.com/Lazeeez/cali"
 
 import openai, cali
 
@@ -121,7 +121,7 @@ client = cali.wrap(openai.OpenAI(), out="cali.yaml")
     id: "cloud",
     label: "2. Cross-Provider Sweep",
     filename: "terminal",
-    code: `# Discover live models on any of the 12 built-in providers
+    code: `# Discover live models on any of the 18 built-in providers
 cali models --provider openai
 cali models --provider anthropic
 
@@ -201,7 +201,7 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
           How Cali catches silent breakages
         </h1>
         <p className="mt-4 text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
-          Four deterministic stages turn any tool-calling agent into a repeatable, statistically certified migration
+          Four deterministic stages turn any tool-calling agent into a repeatable migration
           gate—without relying on flaky LLM-as-a-Judge scores.
         </p>
       </section>

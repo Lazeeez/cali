@@ -10,10 +10,16 @@ dist/
 .ruff_cache/
 .coverage
 htmlcov/
-runs/
+runs/*
 results/
 *.calidiff.json
+cali_signing_key.pem
 *.afdiff.json
+# The raw results behind the paper and README tables.
+!runs/paper_*/
+!runs/rq1_dev_*/
+!runs/live_slack.afdiff.json
+!runs/demo_billing.afdiff.json
 cluster/site.env
 .env
 .DS_Store

@@ -93,11 +93,11 @@ const PROVIDERS = [
 const FAQS = [
   {
     q: "What does Cali actually do?",
-    a: "When you switch your AI app to a newer, faster, or cheaper model—or quantize your own open-weight model—Cali automatically runs your old and new models side by side across adversarial edge cases. It filters out random AI flakiness and gives you a verified Ship or Fix safety certificate.",
+    a: "When you switch your AI app to a newer, faster, or cheaper model—or quantize your own open-weight model—Cali automatically runs your old and new models side by side across adversarial edge cases. It re-tests every suspected failure to filter out random flakiness, then gives you a report of what broke, what passed, and what could not be tested. A pass means no regression was confirmed in the cases tested, not that none exist.",
   },
   {
     q: "Does my API key or company data ever leave my machine?",
-    a: "Never. Cali has zero backend servers. The CLI runs strictly inside your terminal or CI runner, and this website runs 100% client-side in your browser using Web Crypto for SHA-256 verification.",
+    a: "Never. Cali has zero backend servers. The CLI runs strictly inside your terminal or CI runner, and this website runs 100% client-side in your browser.",
   },
   {
     q: "Don't Structured Outputs (`strict: true`) already prevent migration bugs?",
@@ -105,7 +105,7 @@ const FAQS = [
   },
   {
     q: "How do I know reported regressions aren't just random LLM jitter?",
-    a: "Every suspected failure is re-tested across fresh paired replicates with exact one-sided McNemar tests and Benjamini-Hochberg FDR control (α = 0.05). Across 545 live checks comparing a model to itself, Cali produced 0 false positives (0.0000 Empirical Null-FDR).",
+    a: "Every suspected failure is re-tested across fresh paired replicates with exact one-sided McNemar tests and Benjamini-Hochberg FDR control (α = 0.05). Across 545 live checks comparing a model to itself, Cali confirmed 0 false positives across 30 contracts, which puts the true per-contract rate below about 9.5% with 95% confidence.",
   },
   {
     q: "Which models and providers are supported?",
@@ -117,7 +117,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const [copied, setCopied] = useState(false);
   const [activeCatchIdx, setActiveCatchIdx] = useState(0);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const installCmd = "pip install cali && cali demo";
+  const installCmd = 'pip install "git+https://github.com/Lazeeez/cali" && cali demo';
 
   const activeCatch = SHOWCASE_CATCHES[activeCatchIdx];
 
@@ -145,8 +145,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           </h1>
 
           <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-zinc-600 dark:text-zinc-400 sm:text-lg">
-            Cali stress-tests your old and new models side by side across real edge cases, removes random AI noise
-            automatically, and gives you a cryptographically signed <strong className="font-semibold text-zinc-900 dark:text-zinc-100">Ship or Fix</strong> report in minutes.
+            Cali stress-tests your old and new models side by side across real edge cases, re-tests
+            suspected failures, and gives you a <strong className="font-semibold text-zinc-900 dark:text-zinc-100">Ship or Fix</strong> report in minutes.
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -307,7 +307,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 <ShieldCheck className="h-4 w-4" />
               </div>
               <h3 className="text-lg font-bold text-zinc-950 dark:text-white">
-                Zero false alarms—not noisy AI-judge vibes
+                Failures are re-tested, not judged by another AI
               </h3>
               <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                 Every suspected regression is automatically re-tested side by side with paired McNemar &amp; BH-FDR
@@ -316,8 +316,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             </div>
             <div className="mt-6 grid grid-cols-3 gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/80 p-4 dark:border-zinc-800 dark:bg-obsidian">
               <div>
-                <div className="font-mono text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">0.0000</div>
-                <div className="mt-0.5 text-[11px] text-zinc-500">Empirical Null-FDR</div>
+                <div className="font-mono text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">0 / 30</div>
+                <div className="mt-0.5 text-[11px] text-zinc-500">Contracts with a false alarm</div>
               </div>
               <div>
                 <div className="font-mono text-2xl font-extrabold text-zinc-950 dark:text-white">545</div>
@@ -383,10 +383,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="space-y-1">
                 <h3 className="text-lg font-bold text-zinc-950 dark:text-white">
-                  Proven across 30 unseen enterprise workflows
+                  Tested on 30 held-out workflows
                 </h3>
                 <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                  Real live API results on the SHA-256 sealed MigBench-v1 hold-out benchmark.
+                  Live API results on the MigBench-v1 hold-out split.
                 </p>
               </div>
               <button
@@ -404,8 +404,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                   <span className="font-mono">20× cheaper</span>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
-                  <strong className="text-zinc-950 dark:text-white">28/30 apps clean</strong> at 93.9% coverage—only 2
-                  edge cases to patch for a 95% API bill cut.
+                  <strong className="text-zinc-950 dark:text-white">2 confirmed bugs</strong> with prose-only
+                  testing. The full sweep found none at 93.9% coverage, so coverage alone is not proof of safety.
                 </p>
               </div>
 
@@ -415,8 +415,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                   <span className="font-mono">5.25× lift</span>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
-                  <strong className="text-zinc-950 dark:text-white">18/30 apps broke</strong> (21+ verified bugs)—10×
-                  higher drift than same-generation upgrades (p = 0.0005).
+                  <strong className="text-zinc-950 dark:text-white">18/30 apps broke</strong>: 21 confirmed bugs with
+                  prose-only testing vs. 4 with static or random tests (adjusted p = 0.0052).
                 </p>
               </div>
             </div>
@@ -443,10 +443,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               <Lock className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-zinc-950 dark:text-white">Zero Backend · Cryptographic Proof</h3>
+              <h3 className="text-base font-bold text-zinc-950 dark:text-white">Zero Backend</h3>
               <p className="mt-1.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                Every sweep emits a SHA-256 signed <code className="font-mono text-xs">.calidiff.json</code>{" "}
-                certificate verifiable in CI or right in this browser—zero accounts, zero cloud storage, zero telemetry.
+                Every sweep writes a <code className="font-mono text-xs">.calidiff.json</code>{" "}
+                certificate with a SHA-256 you can check in this browser, and an optional Ed25519 signature you can check in CI. No accounts, cloud storage, or telemetry.
               </p>
             </div>
           </div>

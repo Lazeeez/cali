@@ -183,6 +183,9 @@ def compute_regime_analysis(study: dict[str, Any], regime_label: str) -> dict[st
     )
     non_prose_bugs = [b for b in af_bugs if b["origin_surface"] != "prose"]
 
+    for row, p_holm in zip(pairwise, holm_adjusted(pairwise), strict=True):
+        row["holm_p"] = round(p_holm, 4)
+
     return {
         "regime_label": regime_label,
         "base_model": study.get("base_model", ""),
@@ -228,6 +231,26 @@ def _collect_migbench_catalog(root: Path) -> dict[str, Any]:
                 }
             )
     return {"splits": splits, "manifests": manifests}
+
+
+def holm_adjusted(pairwise: list[dict[str, Any]]) -> list[float]:
+    """Holm-adjust p-values over all distinct comparisons (A vs. B and B vs. A are one test)."""
+
+    def key(p: dict[str, Any]) -> tuple[str, frozenset[str]]:
+        return p["metric"], frozenset((p["reference"], p["baseline"]))
+
+    distinct = {key(p): float(p["wilcoxon_p"]) for p in pairwise}
+    adjusted: dict[tuple[str, frozenset[str]], float] = {}
+    running = 0.0
+    for rank, (k, pval) in enumerate(sorted(distinct.items(), key=lambda kv: kv[1])):
+        running = max(running, min(1.0, pval * (len(distinct) - rank)))
+        adjusted[k] = running
+    return [adjusted[key(p)] for p in pairwise]
+
+
+def zero_event_upper_bound(n: int) -> float:
+    """One-sided 95% upper bound on a rate after observing 0 events in n trials."""
+    return 1.0 - 0.05 ** (1.0 / n) if n else 1.0
 
 
 def render_combined_latex(
@@ -287,6 +310,7 @@ def render_combined_latex(
                 r"\caption{RQ2 real-world Null-FDR calibration (\texttt{gpt-6-luna} == \texttt{gpt-6-luna}) "
                 r"on all 30 sealed \textsc{MigBench-v1 Test} contracts.}",
                 r"\label{tab:rq2-null-fdr}",
+                r"\resizebox{\columnwidth}{!}{%",
                 r"\begin{tabular}{lr}",
                 r"\toprule",
                 r"\textbf{Metric} & \textbf{Observed Value} \\",
@@ -297,14 +321,15 @@ def render_combined_latex(
                 f"({null_fdr.get('naive_n1_false_alarm_rate', 0) * 100:.2f}\\%) \\\\",
                 f"\\textbf{{Cali Confirmed False Positives}} & "
                 f"\\textbf{{{null_fdr.get('cali_confirmed_false_positives', 0)}}} "
-                f"(FDR = {null_fdr.get('cali_empirical_fdr', 0):.4f}) \\\\",
+                f"(0 of {null_fdr.get('contracts_tested', 0)} contracts; 95\\% upper bound "
+                f"{zero_event_upper_bound(null_fdr.get('contracts_tested', 0)) * 100:.1f}\\%) \\\\",
                 f"0/4 Early Futility Aborts & {null_fdr.get('futility_aborted', 0)} / "
                 f"{null_fdr.get('deduped_candidates_tested', 0)} \\\\",
                 f"Confirmation Token Savings vs. Fixed $K=50$ & "
                 f"\\textbf{{{null_fdr.get('confirm_savings_vs_k50_pct', 0):.1f}\\%}} \\\\",
                 f"Total API Spend & \\${null_fdr.get('total_usd', 0):.4f} \\\\",
                 r"\bottomrule",
-                r"\end{tabular}",
+                r"\end{tabular}}",
                 r"\end{table}",
                 "",
             ]
@@ -320,6 +345,7 @@ def render_combined_latex(
                 r"\caption{RQ4 coarse-to-fine prefix-locked \texttt{ddmin} counterexample minimization "
                 r"on Regime 1 (\texttt{gpt-4.1} $\to$ \texttt{gpt-6-luna}, 30 sealed contracts).}",
                 r"\label{tab:rq4-ddmin-test30}",
+                r"\resizebox{\columnwidth}{!}{%",
                 r"\begin{tabular}{lrrrr}",
                 r"\toprule",
                 r"\textbf{Method} & \textbf{Shrunk} & \textbf{Mean Red.\%} "
@@ -328,7 +354,7 @@ def render_combined_latex(
                 f"{rq4['method']} & {rq4['bugs_shrunk']} & {rq4['mean_reduction_pct']:.1f}\\% & "
                 f"{rq4['reconfirm_rate_pct']:.1f}\\% & {rq4['total_shrink_tokens']:,} \\\\",
                 r"\bottomrule",
-                r"\end{tabular}",
+                r"\end{tabular}}",
                 r"\end{table}",
                 "",
             ]
@@ -376,18 +402,25 @@ def render_markdown_report(
                 "### Exact Pairwise Statistical Tests (Wilcoxon Signed-Rank & 10,000-Resample Bootstrap 95% CI)",
                 "",
                 "| Metric | Reference vs. Baseline | Totals | Mean Diff/Contract "
-                "| 95% Bootstrap CI | Wilcoxon p-value |",
-                "|---|---|---|---:|---:|---:|",
+                "| 95% Bootstrap CI | Wilcoxon p-value | Holm-adjusted p |",
+                "|---|---|---|---:|---:|---:|---:|",
             ]
         )
         for p in r1["pairwise"]:
-            sig = " **" if p["wilcoxon_p"] < 0.05 else ""
-            sig_end = "**" if sig else ""
+            sig = "**" if p["holm_p"] < 0.05 else ""
             md.append(
                 f"| `{p['metric']}` | `{p['reference']}` vs. `{p['baseline']}` | "
                 f"{p['ref_total']} vs. {p['base_total']} | {p['mean_diff']:+.3f} | "
-                f"[{p['ci95_low']:+.3f}, {p['ci95_high']:+.3f}] | {sig}{p['wilcoxon_p']:.4f}{sig_end} |"
+                f"[{p['ci95_low']:+.3f}, {p['ci95_high']:+.3f}] | {p['wilcoxon_p']:.4f} "
+                f"| {sig}{p['holm_p']:.4f}{sig} |"
             )
+        md.extend(
+            [
+                "",
+                "Bold marks comparisons that stay significant after correcting for all tests in this table. "
+                "`Cali-ProseOnly` cannot generate non-prose cases, so its 0 in the non-prose rows is by design.",
+            ]
+        )
 
         if r1["non_prose_bugs"]:
             md.extend(
@@ -431,8 +464,9 @@ def render_markdown_report(
                 "",
                 "- **Headline Cross-Regime Asymmetry:** Migrating off legacy non-reasoning `gpt-4.1` to "
                 "`gpt-6-luna` triggers **>10× more confirmed regressions** than migrating within the GPT-6 "
-                "family (`gpt-6.2-sol -> gpt-6-luna`, which saves ~95% API cost with 93.9% surface coverage "
-                "and only 2 prose regressions across 30 unseen enterprise domains).",
+                "family (`gpt-6.2-sol -> gpt-6-luna`): 21 vs. 2 for `Cali-ProseOnly`.",
+                "- **Coverage is not a safety guarantee:** full `Cali` confirmed 0 regressions here at 93.9% "
+                "coverage, while `Cali-ProseOnly` confirmed 2 and each other baseline confirmed 1.",
             ]
         )
 
@@ -447,7 +481,8 @@ def render_markdown_report(
                 f"({null_fdr['naive_n1_false_alarm_rate'] * 100:.2f}%)",
                 f"- **Cali Confirmed False Positives (BH-FDR ≤ 0.05):** "
                 f"**{null_fdr['cali_confirmed_false_positives']}** "
-                f"(Empirical Null FDR = **{null_fdr['cali_empirical_fdr']:.4f}**)",
+                f"(0 of {null_fdr['contracts_tested']} contracts; one-sided 95% upper bound "
+                f"{zero_event_upper_bound(null_fdr['contracts_tested']) * 100:.1f}%)",
                 f"- **Early Futility Aborts (0/4):** {null_fdr['futility_aborted']} / "
                 f"{null_fdr['deduped_candidates_tested']} candidates",
                 f"- **Confirmation Token Savings vs. Fixed `K=50`:** "

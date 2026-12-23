@@ -1,4 +1,4 @@
-"""Cali CLI: demo, doctor, init, preflight, sweep, verify, diff, export, run-study, null-fdr."""
+"""Cali CLI: demo, doctor, init, preflight, sweep, gate, keygen, verify, diff, export, run-study, null-fdr."""
 
 from __future__ import annotations
 
@@ -53,13 +53,27 @@ from cali.runner import (
     parse_provider_model_spec,
 )
 from cali.stats import apply_bh_fdr, confirm_from_paired_outcomes
-from cali.sweep import run_sweep, verify_certificate, write_certificate
+from cali.sweep import (
+    MIN_COVERAGE_PCT,
+    MIN_VALID_CASES,
+    gate_certificate,
+    generate_keypair,
+    run_sweep,
+    sign_certificate,
+    verify_certificate,
+    verify_signature,
+    write_certificate,
+)
 
 app = typer.Typer(
     name="cali",
     help="Cali: Hybrid differential auditing, cost-tier optimization & migration verification.",
     no_args_is_help=True,
 )
+# Windows consoles and pipes often default to cp1252, which cannot encode the stars and arrows printed below.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(errors="replace")
 console = Console()
 
 
@@ -312,14 +326,22 @@ def sweep(
         help="Cheap LLM for Tier-2 hybrid scenario synthesis (pass 'none' to disable).",
     ),
     decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
-    budget_tokens: int = typer.Option(50_000, help="Total token budget per candidate."),
+    budget_tokens: int = typer.Option(120_000, help="Total token budget per candidate (--max-usd still applies)."),
     max_usd: float = typer.Option(0.50, help="Hard USD circuit breaker per candidate."),
     confirm_k: int = typer.Option(10, help="Fresh Stage-2 replicates per deduped candidate."),
+    confirm_max_k: int = typer.Option(
+        30, help="Replicates allowed for suspects that fail only sometimes (set to confirm-k for a single look)."
+    ),
+    min_cases: int = typer.Option(MIN_VALID_CASES, help="Valid cases required before a candidate can pass."),
+    min_coverage: float = typer.Option(MIN_COVERAGE_PCT, help="Coverage %% required before a candidate can pass."),
+    sign_key: Path | None = typer.Option(
+        None, help="Ed25519 private key (PEM) used to sign the certificate. Defaults to $CALI_SIGNING_KEY."
+    ),
     no_ddmin: bool = typer.Option(False, help="Disable ddmin counterexample shrinking."),
     out: Path = typer.Option(Path("runs/migration.calidiff.json"), help="Output `.calidiff.json` certificate path."),
     seed: int = typer.Option(42, help="Random seed."),
 ) -> None:
-    """Run a multi-candidate Cost-Risk-Latency Pareto sweep and emit a signed `.calidiff.json` certificate."""
+    """Run a multi-candidate Cost-Risk-Latency Pareto sweep and emit a hash-sealed `.calidiff.json` certificate."""
     loaded = load_contract(contract)
     cand_specs = [c.strip() for c in cands.split(",") if c.strip()]
     if not cand_specs:
@@ -378,9 +400,15 @@ def sweep(
         budget_tokens_per_candidate=budget_tokens,
         max_usd_per_candidate=max_usd,
         confirm_k=confirm_k,
+        confirm_max_k=confirm_max_k,
+        min_valid_cases=min_cases,
+        min_coverage_pct=min_coverage,
         enable_ddmin=not no_ddmin,
         rng_seed=seed,
     )
+    key_pem = sign_key.read_text(encoding="utf-8") if sign_key else os.environ.get("CALI_SIGNING_KEY", "").strip()
+    if key_pem:
+        sign_certificate(cert, key_pem)
     saved = write_certificate(cert, out)
 
     table = Table(title=f"Cali Pareto Sweep — {loaded.id} (Base: {escape(base_backend.name)})")
@@ -405,7 +433,78 @@ def sweep(
             "★" if c["pareto_optimal"] else "-",
         )
     console.print(table)
-    console.print(f"Signed certificate: [cyan]{saved}[/cyan] (sha256={cert['certificate_sha256'][:16]}...)")
+    for c in cert["candidates"]:
+        if c["verdict"] == "INCONCLUSIVE":
+            console.print(
+                f"[yellow]INCONCLUSIVE[/yellow] {escape(c['candidate_name'])}: "
+                f"{escape('; '.join(c['verdict_reasons']))}"
+            )
+    signed = f"signed, key {cert['signature']['key_id']}" if key_pem else "not signed"
+    console.print(f"Certificate: [cyan]{saved}[/cyan] (sha256={cert['certificate_sha256'][:16]}..., {signed})")
+
+
+@app.command()
+def gate(
+    certificate: Path = typer.Argument(..., help="Path to `.calidiff.json` migration certificate."),
+    fail_on_regression: bool = typer.Option(True, help="Fail when no candidate passed and any regressed."),
+    fail_on_inconclusive: bool = typer.Option(
+        True, help="Fail when no candidate passed and any lacked evidence (API errors, budget, low coverage)."
+    ),
+) -> None:
+    """CI gate: exit 1 unless at least one candidate passed with enough evidence."""
+    cert = json.loads(certificate.read_text(encoding="utf-8"))
+    decision = gate_certificate(
+        cert, fail_on_regression=fail_on_regression, fail_on_inconclusive=fail_on_inconclusive
+    )
+    if gh_out := os.environ.get("GITHUB_OUTPUT"):
+        with open(gh_out, "a", encoding="utf-8") as fh:
+            fh.write(f"recommended={decision.recommended}\npassed={str(decision.passed).lower()}\n")
+    if gh_summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(gh_summary, "a", encoding="utf-8") as fh:
+            fh.write(_gate_summary(cert, decision.message))
+    if not decision.passed:
+        print(f"::error::Cali Migration Gate failed: {decision.message}.")
+        raise typer.Exit(code=1)
+    recommended = escape(decision.recommended or "none")
+    console.print(f"[green]Gate passed:[/green] {decision.message}; recommended: {recommended}")
+
+
+def _gate_summary(cert: dict, message: str) -> str:
+    base = cert.get("base_model") or {}
+    lines = [
+        f"## Cali Migration Certificate (`{(cert.get('contract') or {}).get('id', 'unknown')}`)",
+        f"- **Result:** {message}",
+        f"- **Base:** `{base.get('name', '')}` (`${base.get('usd_per_1k_tasks', 0.0):.3f}/1k tasks`)",
+        f"- **Certificate SHA-256:** `{cert.get('certificate_sha256', '')}`",
+        "",
+        "| Candidate | Verdict | Bugs | Valid Cases | API Errors | 95% UCB | $/1k | p95 (ms) | Cov% | Notes |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    for c in cert.get("candidates") or []:
+        lines.append(
+            f"| `{c['candidate_name']}` | **{c['verdict']}** | {c['confirmed_regression_count']} "
+            f"| {c.get('valid_cases', '?')} | {c['api_errors']} | {c['regression_rate_ucb95'] * 100:.1f}% "
+            f"| ${c['usd_per_1k_tasks']:.3f} | {c['p95_latency_ms']:.0f} | {c['coverage_pct']:.1f}% "
+            f"| {'; '.join(c.get('verdict_reasons') or [])} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+@app.command()
+def keygen(
+    out_dir: Path = typer.Option(Path("."), help="Directory for `cali_signing_key.pem` and `cali_signing_key.pub`."),
+) -> None:
+    """Create an Ed25519 key pair for signing certificates."""
+    private_path, public_path = out_dir / "cali_signing_key.pem", out_dir / "cali_signing_key.pub"
+    if private_path.exists() or public_path.exists():
+        raise typer.BadParameter(f"A signing key already exists in {out_dir}; refusing to overwrite it.")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    private_pem, public_pem = generate_keypair()
+    fd = os.open(private_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii", newline="\n") as fh:
+        fh.write(private_pem)
+    public_path.write_text(public_pem, encoding="ascii", newline="\n")
+    console.print(f"Private key: {private_path} (keep secret; do not commit)\nPublic key:  {public_path}")
 
 
 @app.command()
@@ -701,16 +800,25 @@ def export(
 @app.command()
 def verify(
     certificate: Path = typer.Argument(..., help="Path to `.calidiff.json` migration certificate."),
+    pubkey: Path | None = typer.Option(None, help="Trusted Ed25519 public key (PEM); also checks who signed it."),
 ) -> None:
-    """Cryptographically verify an `.calidiff.json` certificate's SHA-256 signature."""
+    """Check a certificate's SHA-256, and its signature when you pass a trusted `--pubkey`."""
     cert = json.loads(certificate.read_text(encoding="utf-8"))
     ok, expected, computed = verify_certificate(cert)
     if ok:
-        console.print(
-            f"[bold green]VERIFIED[/bold green] `{certificate}` "
-            f"(schema={cert.get('schema_version')}, sha256={expected[:16]}...)"
-        )
-        return
+        if pubkey is None:
+            console.print(
+                f"[bold green]HASH VERIFIED[/bold green] `{certificate}` "
+                f"(schema={cert.get('schema_version')}, sha256={expected[:16]}...)\n"
+                "  This shows the file is intact, not who made it. Pass --pubkey to check a signature."
+            )
+            return
+        signed, detail = verify_signature(cert, pubkey.read_text(encoding="utf-8"))
+        if signed:
+            console.print(f"[bold green]SIGNATURE VERIFIED[/bold green] `{certificate}` (sha256={expected[:16]}...)")
+            return
+        console.print(f"[bold red]SIGNATURE INVALID[/bold red] `{certificate}`: {detail}")
+        raise typer.Exit(code=1)
     console.print(
         f"[bold red]TAMPERED / INVALID[/bold red] `{certificate}`\n"
         f"  expected: {expected or '(missing)'}\n"
@@ -746,7 +854,9 @@ def diff(
             console.print(f"  [green]Base ({escape(str(base_name))}):[/green] {ta}")
             console.print(f"  [red]Cand ({escape(str(cname))}):[/red] {tb}")
     if shown == 0:
-        console.print(f"[green]No confirmed regressions in {certificate} (clean migration).[/green]")
+        console.print(f"No confirmed regressions in {certificate}.")
+        for cand in cert.get("candidates") or []:
+            console.print(f"  {escape(str(cand.get('candidate_name')))}: {cand.get('verdict')}")
 
 
 @app.command()
@@ -754,11 +864,7 @@ def demo(
     out_dir: Path = typer.Option(Path("runs/cali_demo"), help="Directory for demo outputs."),
 ) -> None:
     """Run a 3-second zero-API-key interactive showcase (sweep + HTML report + Pytest + verify)."""
-    demo_contract_path = Path("benchmarks/killtest_mcp_v1/02_stripe_billing_ops.json")
-    if not demo_contract_path.exists():
-        raise typer.BadParameter(f"Demo contract not found at {demo_contract_path}.")
-
-    loaded = load_contract(demo_contract_path)
+    loaded = load_contract(Path(__file__).parent / "data" / "demo_billing_ops.json")
     cmap = {loaded.id: loaded}
     base_b = SyntheticQuantBackend(
         "gpt-6.2-sol",
@@ -819,7 +925,7 @@ def demo(
             "★" if c["pareto_optimal"] else "-",
         )
     console.print(table)
-    console.print(f"[green]Certificate SHA-256 ({'VERIFIED' if ok else 'INVALID'}):[/green] {sha[:16]}...")
+    console.print(f"[green]Certificate SHA-256 ({'intact' if ok else 'INVALID'}):[/green] {sha[:16]}...")
     console.print(f"  Certificate : {cert_path}")
     console.print(f"  HTML Report : {html_path}  (open in browser)")
     console.print(f"  Pytest Suite: {py_path}")
