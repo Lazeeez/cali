@@ -1,5 +1,7 @@
 # Cali: 2027-Ready Literature Review, Kill-Test Decision & Product Blueprint
 
+> **Historical plan, December 2026.** Written before Cali was built and kept as a record. Some of what it proposes was not built or did not work out. For what Cali does and what was measured, see the [usage guide](usage.md) and [study results](results.md).
+
 **Prepared:** December 16–17, 2026  
 **Product & Studio Domain:** `https://lazeeez.github.io/cali/`  
 **Scope:** Independent literature audit, 2027 frontier failure-mode analysis, empirical pre-build kill-test decision record, hybrid technical architecture, and execution roadmap  
