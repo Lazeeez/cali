@@ -2,7 +2,7 @@
 
 **Check that your tool-calling AI agent still works before you switch it to another model.**
 
-[Live site and certificate viewer](https://lazeeez.github.io/cali/) · [Usage guide](docs/usage.md) · [Study results](docs/results.md) · [Changelog](CHANGELOG.md)
+[Live site and certificate viewer](https://lazeeez.github.io/cali/) · [Usage guide](https://github.com/Lazeeez/cali/blob/main/docs/usage.md) · [Study results](https://github.com/Lazeeez/cali/blob/main/docs/results.md) · [Changelog](https://github.com/Lazeeez/cali/blob/main/CHANGELOG.md)
 
 When you move an agent to a cheaper or newer model, strict JSON output only guarantees that tool calls are *well
 formed*. The new model can still skip a tool call, look something up instead of changing it, or pass the wrong number.
@@ -13,10 +13,10 @@ only if a statistical test confirms it.
 
 ## Try it
 
-You need Python 3.11 or newer. **`cali` on PyPI is an unrelated package**, so install from this repository:
+You need Python 3.11 or newer. The package is called `cali-fuzz`; **`cali` on PyPI is an unrelated project**.
 
 ```bash
-pip install "git+https://github.com/Lazeeez/cali"
+pip install cali-fuzz
 cali demo      # simulated models: no API key, no cost, a few seconds
 ```
 
@@ -33,7 +33,7 @@ client = cali.wrap(openai.OpenAI(), out="cali.yaml")
 # Then use client.responses.create(...) or client.chat.completions.create(...) as usual.
 ```
 
-You can also [import MCP tools, an OpenAPI file or saved traces](docs/usage.md#create-a-contract).
+You can also [import MCP tools, an OpenAPI file or saved traces](https://github.com/Lazeeez/cali/blob/main/docs/usage.md#create-a-contract).
 
 **2. Compare models.** This calls the provider and costs money. `--max-usd` limits the spend for each candidate.
 
@@ -54,7 +54,7 @@ cali gate migration.calidiff.json     # exit code 1 unless a candidate passed
 cali export migration.calidiff.json --format pytest --out tests/test_migration.py
 ```
 
-The [usage guide](docs/usage.md) covers other providers, the GitHub Action, signed certificates and every export format.
+The [usage guide](https://github.com/Lazeeez/cali/blob/main/docs/usage.md) covers other providers, the GitHub Action, signed certificates and every export format.
 
 ### What a verdict means
 
@@ -100,7 +100,7 @@ The two middle columns count confirmed regressions.
 - **Only OpenAI models were tested live.** Cali can connect to 18 providers and to quantized models served by vLLM, but
   there are no results for those yet.
 
-[All results, costs and limits](docs/results.md) · [Study protocol](docs/paper_protocol.md) · [Raw runs](runs/)
+[All results, costs and limits](https://github.com/Lazeeez/cali/blob/main/docs/results.md) · [Study protocol](https://github.com/Lazeeez/cali/blob/main/docs/paper_protocol.md) · [Raw runs](https://github.com/Lazeeez/cali/tree/main/runs)
 
 ## Work on Cali
 
@@ -115,4 +115,4 @@ to GitHub Pages.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/Lazeeez/cali/blob/main/LICENSE)

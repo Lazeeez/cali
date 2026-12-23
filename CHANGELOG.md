@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **README:** installs with `pip install cali-fuzz`, and its links also work on the PyPI page.
+
+## v0.2.0 (23 December 2026)
+The first version on PyPI.
+
 - **Raw results published:** the paper and development runs are in `runs/`, and a test checks that they reproduce the published tables.
 - **Package name:** the distribution is now `cali-fuzz`, because `cali` belongs to another project on PyPI. The import and the command are still `cali`.
 - **`INCONCLUSIVE` verdict:** candidates with API errors, no budget, too few usable cases, low coverage, or untested suspects no longer pass. Previously a model whose calls all failed was reported as `PASS_WITH_UCB`.
@@ -13,7 +18,7 @@
 - **`cali demo`** works from an installed package.
 - **Docs and paper:** Holm-adjusted p-values, an upper bound for the null study, and unsupported claims about LLM-generated tests and quantization removed.
 
-## v0.2.0 — Research Complete & Consumer Launch Release
+### Earlier work in v0.2.0
 - **Sealed `MigBench-v1` Benchmark:** 10 Dev + 30 unseen Hold-Out Test enterprise MCP contracts (160 seeds, SHA-256 manifests, 100% OpenAI `strict: true`).
 - **Completed Live 30-Contract Empirical Studies:** Regime 1 (`gpt-4.1 -> gpt-6-luna`), Regime 2 (`gpt-6.2-sol -> gpt-6-luna`), and RQ2 Null-FDR (`0.0000` Empirical FDR across 545 live checks, 88.0% confirmation token savings).
 - **UCB1 Adaptive Multi-Surface Power Scheduling & Checkpointing:** Incremental `checkpoint.json` + `--resume` + instant safe abort on billing/quota 429s.
