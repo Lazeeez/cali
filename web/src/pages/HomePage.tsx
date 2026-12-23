@@ -117,7 +117,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const [copied, setCopied] = useState(false);
   const [activeCatchIdx, setActiveCatchIdx] = useState(0);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const installCmd = 'pip install "git+https://github.com/Lazeeez/cali" && cali demo';
+  const installCmd = 'pip install cali-fuzz && cali demo';
 
   const activeCatch = SHOWCASE_CATCHES[activeCatchIdx];
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.1 (23 December 2026)
 - **README:** installs with `pip install cali-fuzz`, and its links also work on the PyPI page.
 
 ## v0.2.0 (23 December 2026)

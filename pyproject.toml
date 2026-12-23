@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cali-fuzz"  # "cali" was already taken on PyPI; the import and the command are still `cali`
-version = "0.2.0"
+version = "0.2.1"
 description = "Coverage-guided differential migration & quantization fuzzer for tool-calling AI agents."
 readme = "README.md"
 requires-python = ">=3.11"

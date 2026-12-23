@@ -106,7 +106,7 @@ const QUICKSTART_TABS = [
     id: "capture",
     label: "1. Capture Agent",
     filename: "agent.py",
-    code: `pip install "git+https://github.com/Lazeeez/cali"
+    code: `pip install cali-fuzz
 
 import openai, cali
 
