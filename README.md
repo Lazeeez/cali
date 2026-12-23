@@ -3,7 +3,7 @@
 **Coverage-Guided Differential Migration & Quantization Fuzzer for Tool-Calling AI Agents.**
 
 > Ship 20× cheaper LLM upgrades, reasoning-effort changes, and INT4/FP8 quantizations without silent agent regressions.  
-> Live Studio & 2027 Migration Observatory: **[https://cali.dev](https://cali.dev)**
+> Live Studio & 2027 Migration Observatory: **[https://lazeeez.github.io/cali/](https://lazeeez.github.io/cali/)**
 
 ---
 
@@ -114,9 +114,9 @@ Full auto-generated statistical tables & case studies: [`docs/research_findings.
 
 ---
 
-## Zero-Backend Web Studio (`web/` → `https://cali.dev`)
+## Zero-Backend Web Studio (`web/` → GitHub Pages)
 
-Run locally or deploy straight to Vercel / Cloudflare Pages (root directory: `web/`):
+Hosted on GitHub Pages at **[https://lazeeez.github.io/cali/](https://lazeeez.github.io/cali/)** via [`.github/workflows/pages.yml`](.github/workflows/pages.yml), or run locally:
 
 ```bash
 cd web

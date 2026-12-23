@@ -823,7 +823,7 @@ def demo(
     console.print(f"  Certificate : {cert_path}")
     console.print(f"  HTML Report : {html_path}  (open in browser)")
     console.print(f"  Pytest Suite: {py_path}")
-    console.print("  Drop the `.calidiff.json` into https://cali.dev -> Certificate Studio!")
+    console.print("  Drop the `.calidiff.json` into https://lazeeez.github.io/cali/studio -> Inspect Certificate!")
 
 
 @app.command()

@@ -1,9 +1,9 @@
 # Cali: 2027-Ready Literature Review, Kill-Test Decision & Product Blueprint
 
 **Prepared:** December 16–17, 2026  
-**Product & Studio Domain:** `https://cali.dev`  
+**Product & Studio Domain:** `https://lazeeez.github.io/cali/`  
 **Scope:** Independent literature audit, 2027 frontier failure-mode analysis, empirical pre-build kill-test decision record, hybrid technical architecture, and execution roadmap  
-**Target:** Top-tier systems/SE publication (ICSE / FSE / MLSys / ICLR) + high-adoption developer product (`cali` CLI + `cali.dev`)
+**Target:** Top-tier systems/SE publication (ICSE / FSE / MLSys / ICLR) + high-adoption developer product (`cali` CLI + `lazeeez.github.io/cali`)
 
 ---
 
@@ -144,12 +144,12 @@ Run a **0-token pre-flight static lint pass** first to flag known 2027 breaking 
 * **Prefix-Locking for Cache Bugs:** Lock the shared cache prefix when shrinking `CACHE_AMPLIFIED_DRIFT` triggers so the warm-cache path remains intact.
 
 ### 4.7 Strict v1 vs. v2 Scope Discipline
-* **v1 (Weeks 1–10):** Core detection engine + Statistical Rigor + Prefix-Locked `ddmin` + `cali.wrap()` lightweight SDK capture + MCP/OpenAPI/trace importers + **`cali sweep`** multi-candidate Pareto runner + `MigBench-v1` + `cali.dev` Divergence Studio & Public 2027 Observatory + `pytest`/Promptfoo/Inspect AI exporters + GitHub Action gate (RQ1–RQ4).
+* **v1 (Weeks 1–10):** Core detection engine + Statistical Rigor + Prefix-Locked `ddmin` + `cali.wrap()` lightweight SDK capture + MCP/OpenAPI/trace importers + **`cali sweep`** multi-candidate Pareto runner + `MigBench-v1` + `lazeeez.github.io/cali` Divergence Studio & Public 2027 Observatory + `pytest`/Promptfoo/Inspect AI exporters + GitHub Action gate (RQ1–RQ4).
 * **v2 (Post-Launch):** Full MITM local HTTP `cali proxy` + verified minimal prompt/schema patch synthesis.
 
 ---
 
-## 5. Product Blueprint (`cali` CLI + `cali.dev`)
+## 5. Product Blueprint (`cali` CLI + `lazeeez.github.io/cali`)
 
 ### 5.1 Frictionless Onboarding
 1. **`cali init --from-mcp <cmd/url>` & `--from-openapi <spec.yaml>` (v1):** Extracts tool schemas, enums, invariants, and confusion pairs in 5 seconds, and runs the 0-token 2027 compatibility pre-flight lint.
@@ -159,13 +159,13 @@ Run a **0-token pre-flight static lint pass** first to flag known 2027 breaking 
 
 ### 5.2 The 2027 Killer Use Case: "Find the Cheapest Safe Model + Effort Tier"
 * **Multi-Tier Pareto Sweep (`cali sweep`, v1):** One command (`cali sweep --base gemini:4-carbon@high --cands gemini:4-neon@high,gemini:4-neon@medium,gemini:4-hydrogen@high,vllm:qwen3-32b-awq`) fuzzes all candidates against the same contract under a unified `--max-usd` cap.
-* **Cost–Risk–Latency Pareto Frontier on `cali.dev`:** Interactive chart plotting **\$/task** (including hidden thinking tokens and verbosity) vs. **Confirmed Critical Regression Rate (95% Upper Bound)** vs. **p95 Latency**.
+* **Cost–Risk–Latency Pareto Frontier on `lazeeez.github.io/cali`:** Interactive chart plotting **\$/task** (including hidden thinking tokens and verbosity) vs. **Confirmed Critical Regression Rate (95% Upper Bound)** vs. **p95 Latency**.
 * **Deprecation & Silent Auto-Route Guard:** Logs echoed model snapshots/fingerprints on every call to catch silent alias routing (e.g., `gemini-4-argon -> gemini-4-carbon`) and emits signed `.calidiff.json` Migration Certificates.
 
 ### 5.3 Seamless CI Interoperability & Public 2027 Observatory
 * **Upstream Bug Generator (`cali export --format pytest | promptfoo | inspect-ai | jsonl`):** Converts every confirmed, shrunk counterexample into a permanent regression test (\$0.05/run on normal PRs).
 * **GitHub Action (`cali-migration-gate`):** Triggered only when PRs touch model IDs, effort tiers, `max_tokens`, quantization flags, or tool schemas.
-* **Public 2027 Model-Drop & Quantization Observatory (`cali.dev/observatory/<migration>`):** Static pre-computed JSON on Cloudflare (\$0/month) published within 24–48 hours of major frontier releases and quantization drops.
+* **Public 2027 Model-Drop & Quantization Observatory (`lazeeez.github.io/cali/observatory/<migration>`):** Static pre-computed JSON on Cloudflare (\$0/month) published within 24–48 hours of major frontier releases and quantization drops.
 
 ---
 
@@ -192,7 +192,7 @@ flowchart TB
         EXP["One-Click Test Exporters<br/>pytest, Promptfoo, Inspect AI, GitHub PR Gate"]
     end
 
-    subgraph web["cali.dev (Static Cloudflare + Client-Side WASM/TS)"]
+    subgraph web["lazeeez.github.io/cali (Static Cloudflare + Client-Side WASM/TS)"]
         STUDIO["Divergence Studio (100% Local Browser)<br/>Cost-Risk Pareto, Coverage Heatmap, Side-by-Side Diff"]
         OBS["Public 2027 Model-Drop & Quantization Observatory<br/>Frontier Effort/Tier Swaps + PACE BF16/FP8/AWQ/GGUF x FSM x Cache"]
     end
@@ -225,8 +225,8 @@ flowchart TB
 * Run bounded 2027 Frontier Cost-Tier & Point-Release external-validity sweeps (`Astra 6.2 -> 6.3`, `Astra -> Sol`, `Carbon -> Neon -> Hydrogen`, `Opus 5 -> 5.5`).
 * Benchmark against matched-budget baselines: `Static-Eval`, `Random-Schema`, `KLD-Ranker` (`arXiv:2606.19558`), `One-Shot-LLM-Generator`, `Cali-BlackBox`, `Cali-GreyBox`.
 
-### Phase 3: `cali.dev` Studio, Observatory & Developer Launch (Weeks 7–8)
-* Ship zero-backend Preact + TypeScript Divergence Studio on `cali.dev` (Cost–Risk–Latency Pareto, Coverage Heatmap, Delta-Shrink playback), initial public 2027 Observatory dossiers, PyPI release (`cali`), exporters (`pytest` / Promptfoo / Inspect AI), and GitHub Action gate.
+### Phase 3: `lazeeez.github.io/cali` Studio, Observatory & Developer Launch (Weeks 7–8)
+* Ship zero-backend Preact + TypeScript Divergence Studio on `lazeeez.github.io/cali` (Cost–Risk–Latency Pareto, Coverage Heatmap, Delta-Shrink playback), initial public 2027 Observatory dossiers, PyPI release (`cali`), exporters (`pytest` / Promptfoo / Inspect AI), and GitHub Action gate.
 
 ### Phase 4: Paper Submission & v2 Expansion (Weeks 9–12)
 * Finalize ICSE / FSE / MLSys submission (RQ1–RQ4 + full PACE reproducibility artifacts).

@@ -40,7 +40,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://cali.dev"
+Homepage = "https://lazeeez.github.io/cali/"
 Repository = "https://github.com/Lazeeez/cali"
 Issues = "https://github.com/Lazeeez/cali/issues"
 

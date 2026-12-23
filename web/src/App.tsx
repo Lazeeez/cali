@@ -16,6 +16,8 @@ const ResearchPage = lazy(() =>
   import("./pages/ResearchPage").then((m) => ({ default: m.ResearchPage }))
 );
 
+const BASE_PREFIX = (import.meta.env.BASE_URL || "/").replace(/\/+$/, "");
+
 const ROUTE_PATHS: Record<RouteId, string> = {
   home: "/",
   "how-it-works": "/how-it-works",
@@ -25,12 +27,22 @@ const ROUTE_PATHS: Record<RouteId, string> = {
 };
 
 function pathToRoute(pathname: string): RouteId {
-  const clean = pathname.replace(/\/+$/, "") || "/";
+  let clean = pathname;
+  if (BASE_PREFIX && clean.startsWith(BASE_PREFIX)) {
+    clean = clean.slice(BASE_PREFIX.length) || "/";
+  }
+  clean = clean.replace(/\/+$/, "") || "/";
   if (clean === "/how-it-works") return "how-it-works";
   if (clean === "/examples" || clean === "/benchmarks") return "examples";
   if (clean === "/studio") return "studio";
   if (clean === "/research") return "research";
   return "home";
+}
+
+function routeToFullPath(target: RouteId): string {
+  const rel = ROUTE_PATHS[target];
+  if (!BASE_PREFIX) return rel;
+  return rel === "/" ? `${BASE_PREFIX}/` : `${BASE_PREFIX}${rel}`;
 }
 
 const CaliMark: React.FC<{ className?: string }> = ({ className = "h-7 w-7" }) => (
@@ -64,7 +76,7 @@ export const App: React.FC = () => {
   const navigate = (target: RouteId) => {
     setRoute(target);
     setMobileOpen(false);
-    const nextPath = ROUTE_PATHS[target];
+    const nextPath = routeToFullPath(target);
     if (window.location.pathname !== nextPath) {
       window.history.pushState({}, "", nextPath);
     }

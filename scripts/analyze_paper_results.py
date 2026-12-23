@@ -509,7 +509,7 @@ def generate_all_artifacts(repo_root: Path) -> dict[str, Any]:
     (docs_dir / "research_findings.md").write_text(md_text, encoding="utf-8")
     (docs_dir / "paper_tables_combined.tex").write_text(tex_text, encoding="utf-8")
 
-    # Build clean static JSON bundle for https://cali.dev Observatory & Studio
+    # Build clean static JSON bundle for GitHub Pages Observatory & Studio
     featured_bugs: list[dict[str, Any]] = []
     if dev_cache_bug:
         featured_bugs.append(dev_cache_bug)

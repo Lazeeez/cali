@@ -33,5 +33,5 @@ jobs:
           node-version: "20"
       - name: Install Studio dependencies
         run: npm install
-      - name: Type-check & build cali.dev Studio
+      - name: Type-check & build Cali Studio
         run: npm run build
