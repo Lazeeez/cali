@@ -194,13 +194,7 @@ def _run_replicates(
                 break
             continue
         vp = evaluate_pair(test_input, ra, rb, contract, cold_control_passed_both=cold_ok)
-        a_pass = (not vp.violations_a) and (
-            vp.kind not in (VerdictKind.LEAPFROG_IMPROVEMENT, VerdictKind.BOTH_FAIL)
-        )
-        b_pass = (not vp.violations_b) and (
-            vp.kind not in (VerdictKind.HARD_REGRESSION, VerdictKind.BOTH_FAIL)
-        )
-        outcomes.append((a_pass, b_pass))
+        outcomes.append(vp.pass_flags)
         if futility_at and len(outcomes) == futility_at and not any(ap and not bp for ap, bp in outcomes):
             break
     return outcomes, errors, cold_ok, attempted

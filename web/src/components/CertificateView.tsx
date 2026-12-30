@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -36,6 +36,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
   const [verification, setVerification] = useState<VerificationOutcome | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const selection = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -61,7 +62,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
   const isValidCertificateShape = (data: unknown): data is CaliDiffCertificate => {
     if (!data || typeof data !== "object" || Array.isArray(data)) return false;
     const obj = data as Record<string, unknown>;
-    if (typeof obj.schema_version !== "string") return false;
+    if (obj.schema_version !== "calidiff/v1") return false;
     const contract = obj.contract as Record<string, unknown> | undefined;
     const baseModel = obj.base_model as Record<string, unknown> | undefined;
     if (!contract || typeof contract !== "object" || typeof contract.id !== "string") return false;
@@ -90,25 +91,26 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
     });
   };
 
-  const loadFile = (file: File) => {
+  const loadFile = async (file: File) => {
+    const request = ++selection.current;
     setUploadError(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const text = String(reader.result);
-        const parsed: unknown = JSON.parse(text);
-        if (!isValidCertificateShape(parsed)) {
-          setUploadError("Invalid file: expected a complete `calidiff/v1` certificate JSON.");
-          return;
-        }
-        setCert(parsed);
-        setSource(text);
-        setSelectedCand(parsed.candidates[0]?.candidate_name || null);
-      } catch (e) {
-        setUploadError(`Failed to parse JSON: ${e instanceof Error ? e.message : String(e)}`);
+    try {
+      const text = await file.text();
+      // A newer upload or sample selection wins even if this read finishes last.
+      if (selection.current !== request) return;
+      const parsed: unknown = JSON.parse(text);
+      if (!isValidCertificateShape(parsed)) {
+        setUploadError("Invalid file: expected a complete `calidiff/v1` certificate JSON.");
+        return;
       }
-    };
-    reader.readAsText(file);
+      setCert(parsed);
+      setSource(text);
+      setSelectedCand(parsed.candidates[0]?.candidate_name || null);
+    } catch (e) {
+      if (selection.current === request) {
+        setUploadError(`Failed to read certificate: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
   };
 
   const activeCandidate =
@@ -174,6 +176,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
               <button
                 key={sc.certificate_sha256}
                 onClick={() => {
+                  selection.current++;
                   setCert(sc);
                   setSource(sampleCertificateSource(index));
                   setSelectedCand(sc.candidates[0]?.candidate_name || null);

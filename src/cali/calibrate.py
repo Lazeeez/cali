@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from cali.contract import Contract, TestInput, load_contract
-from cali.oracle import FailureClass, VerdictKind, check_contract_compliance, evaluate_pair
+from cali.oracle import FailureClass, VerdictKind, evaluate_pair
 from cali.runner import ModelBackend, TokenLedger
 
 
@@ -181,12 +181,8 @@ def run_calibration(
 
             if ra.error or rb.error:
                 c_err += 1
-            va = check_contract_compliance(t_in, ra, contract)
-            vb = check_contract_compliance(t_in, rb, contract)
             v = evaluate_pair(t_in, ra, rb, contract)
-
-            a_ok = len(va) == 0
-            b_ok = len(vb) == 0 and v.kind != VerdictKind.HARD_REGRESSION
+            a_ok, b_ok = v.pass_flags
 
             tot_seeds += 1
             if a_ok:

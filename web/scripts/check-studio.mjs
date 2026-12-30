@@ -1,0 +1,64 @@
+// Upload the actual CLI output into a production build and compare the exported cases.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { chromium } from "playwright-core";
+import { preview } from "vite";
+
+const path = resolve(process.argv[2] ?? "../runs/cali_demo/demo_billing.calidiff.json");
+const certificate = JSON.parse(await readFile(path, "utf8"));
+const expected = certificate.candidates.flatMap(candidate =>
+  candidate.counterexamples.map(bug => ({
+    contract_id: certificate.contract.id,
+    base_model: certificate.base_model.name,
+    candidate_model: candidate.candidate_name,
+    ...bug,
+  })),
+);
+assert(expected.length > 0, "Use the synthetic CLI demo with known regressions");
+const server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
+let browser;
+try {
+  const origin = "http://127.0.0.1:" + server.httpServer.address().port;
+  browser = await chromium.launch({ channel: "chrome" });
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.route("**/*", route => new URL(route.request().url()).origin === origin
+    ? route.continue() : route.abort());
+  await page.goto(origin + server.config.base + "studio");
+  await page.getByRole("button", { name: "Inspect Certificate" }).click();
+  const input = page.locator('input[type="file"]');
+  const upload = (name, obj) => input.setInputFiles({
+    name, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(obj)),
+  });
+  await upload("future.json", { ...certificate, schema_version: "calidiff/v999" });
+  await page.getByText("Invalid file:", { exact: false }).waitFor();
+
+  // Hold an older invalid read until the newer, valid certificate is on screen.
+  await page.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = function () {
+      if (this.name !== "slow.json") return read.call(this);
+      return new Promise(resolve => { window.finishRead = () => resolve("{}"); });
+    };
+  });
+  await upload("slow.json", {});
+  await page.waitForFunction(() => typeof window.finishRead === "function");
+  await input.setInputFiles(path);
+  await page.getByText("sha256=" + certificate.certificate_sha256.slice(0, 24)).waitFor();
+  await page.getByText("Hash matches", { exact: true }).waitFor();
+  await page.evaluate(() => window.finishRead());
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "JSONL", exact: true }).click();
+  const file = await download;
+  const lines = (await readFile(await file.path(), "utf8")).trim().split("\n");
+  assert.deepEqual(lines.map(line => JSON.parse(line)), expected);
+  assert.equal(await page.getByText("Invalid file:", { exact: false }).count(), 0);
+  assert.deepEqual(errors, []);
+  console.log("Cali Studio round trip passed for", expected.length, "counterexamples");
+} finally {
+  await browser?.close();
+  await server.close();
+}

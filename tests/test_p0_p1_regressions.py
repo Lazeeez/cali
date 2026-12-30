@@ -19,6 +19,7 @@ import yaml
 from typer.testing import CliRunner
 
 import cali
+from cali.calibrate import run_calibration
 from cali.cli import _gate_summary, app
 from cali.contract import Contract, InvariantSpec, SeedCase, TestInput, ToolSpec, load_contract
 from cali.coverage import CoverageTracker
@@ -138,6 +139,38 @@ def test_sla_oracle_is_symmetric_for_tokens_and_latency() -> None:
     # Opposite SLA breaches -> BOTH_FAIL
     v_both = evaluate_pair(t_in, tok_bloat, slow, c)
     assert v_both.kind == VerdictKind.BOTH_FAIL
+
+
+@pytest.mark.parametrize(
+    ("base", "cand", "kind", "flags"),
+    [
+        ((400, 100), (50, 900), VerdictKind.BOTH_FAIL, (False, False)),
+        ((400, 100), (50, 100), VerdictKind.LEAPFROG_IMPROVEMENT, (False, True)),
+        ((50, 100), (400, 100), VerdictKind.HARD_REGRESSION, (True, False)),
+        ((50, 100), (50, 100), VerdictKind.EQUIVALENT, (True, True)),
+    ],
+)
+def test_calibration_sla_flags_match_verdict_and_totals(base, cand, kind, flags) -> None:
+    contract = _make_simple_contract()
+    contract.seeds.append(SeedCase(id="one", messages=[{"role": "user", "content": "Run do_work"}]))
+
+    def model(tokens, latency):
+        backend = SyntheticQuantBackend("test", {contract.id: contract}, SyntheticProfile())
+        backend.invoke = lambda *args, **kwargs: ModelResponse(
+            tool_calls=[ToolCall(name="do_work", arguments={"val": 1})],
+            completion_tokens=tokens,
+            latency_ms=latency,
+        )
+        return backend
+
+    report = run_calibration(
+        contracts=[contract], base_backend=model(*base), cand_backend=model(*cand), mode="synthetic"
+    )
+    record = report.records[0]
+    assert record.verdict == kind.value
+    assert (record.base_passed, record.cand_passed) == flags
+    assert (report.base_pass_rate, report.cand_pass_rate) == flags
+    assert (report.contracts[0].base_passed, report.contracts[0].cand_passed) == flags
 
 
 def test_sweep_replicates_count_sla_leapfrogs_for_mcnemar_symmetry() -> None:

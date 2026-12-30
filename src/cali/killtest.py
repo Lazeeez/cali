@@ -261,13 +261,7 @@ def _run_shared_discovery_and_confirm(
             if rep == 0:
                 cached_cold_ok = cold_ok
             v_pair = evaluate_pair(test_input, ra, rb, contract, cold_control_passed_both=cached_cold_ok)
-            a_pass = (not v_pair.violations_a) and (
-                v_pair.kind not in (VerdictKind.LEAPFROG_IMPROVEMENT, VerdictKind.BOTH_FAIL)
-            )
-            b_pass = (not v_pair.violations_b) and (
-                v_pair.kind not in (VerdictKind.HARD_REGRESSION, VerdictKind.BOTH_FAIL)
-            )
-            outcomes.append((a_pass, b_pass))
+            outcomes.append(v_pair.pass_flags)
             if len(outcomes) == pilot_k and not any(ap and (not bp) for ap, bp in outcomes):
                 break
 

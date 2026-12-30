@@ -104,6 +104,14 @@ class DifferentialVerdict:
     violations_a: list[Violation] = field(default_factory=list)
     violations_b: list[Violation] = field(default_factory=list)
 
+    @property
+    def pass_flags(self) -> tuple[bool, bool]:
+        """Baseline and candidate outcomes, including pairwise SLA failures."""
+        return (
+            not self.violations_a and self.kind not in (VerdictKind.LEAPFROG_IMPROVEMENT, VerdictKind.BOTH_FAIL),
+            not self.violations_b and self.kind not in (VerdictKind.HARD_REGRESSION, VerdictKind.BOTH_FAIL),
+        )
+
 
 def _is_refusal(resp: ModelResponse) -> str | None:
     if resp.stop_reason == "refusal" or resp.finish_reason == "refusal" or resp.refusal_category:
@@ -389,7 +397,11 @@ def check_contract_compliance(
                 )
             )
 
-    context_blob = json.dumps(test_input.messages, ensure_ascii=False)
+    context_blob = (
+        json.dumps(test_input.messages, ensure_ascii=False)
+        if any(inv.kind == "arg_contains_context" for inv in test_input.invariants)
+        else ""
+    )
     for inv in test_input.invariants:
         v = _check_invariant(inv, resp, context_blob)
         if v is not None:
