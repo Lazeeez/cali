@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Copy, Cpu, Lock, Scissors, ShieldAlert } from "lucide-react";
 import type { CounterexampleRecord } from "../types";
 
@@ -16,6 +16,15 @@ const SURFACE_BADGE: Record<string, string> = {
 
 export const DiffInspector: React.FC<DiffInspectorProps> = ({ bug }) => {
   const [copiedTrace, setCopiedTrace] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const baseOut = (bug.response_a?.completion_tokens || 0) + (bug.response_a?.reasoning_tokens || 0);
   const candOut = (bug.response_b?.completion_tokens || 0) + (bug.response_b?.reasoning_tokens || 0);
@@ -25,10 +34,20 @@ export const DiffInspector: React.FC<DiffInspectorProps> = ({ bug }) => {
     SURFACE_BADGE[bug.origin_surface] ||
     "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700";
 
-  const copyTrace = () => {
-    navigator.clipboard.writeText(JSON.stringify(bug.messages, null, 2));
-    setCopiedTrace(true);
-    setTimeout(() => setCopiedTrace(false), 1800);
+  const copyTrace = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(bug.messages, null, 2));
+      setCopiedTrace(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedTrace(false);
+        copyTimerRef.current = null;
+      }, 1800);
+    } catch {
+      setCopiedTrace(false);
+    }
   };
 
   return (

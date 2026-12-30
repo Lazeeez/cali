@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from cali.contract import Contract, TestInput
 from cali.oracle import FailureClass, VerdictKind, evaluate_pair
-from cali.runner import ModelBackend, TokenLedger
+from cali.runner import ModelBackend, TokenLedger, invoke_pair_billed
 
 
 @dataclass(frozen=True)
@@ -46,27 +46,52 @@ def _reproduces_once(
     *,
     seed: int,
     cold_control_passed_both: bool,
-) -> bool:
-    ra = base_backend.invoke(candidate, contract.system_prompt, temperature=0.2, seed=seed)
-    rb = cand_backend.invoke(candidate, contract.system_prompt, temperature=0.2, seed=seed)
-    ledger.record(
-        bucket="shrink",
-        prompt_tokens=ra.prompt_tokens,
-        completion_tokens=ra.completion_tokens,
-        reasoning_tokens=ra.reasoning_tokens,
-        cost_per_1m_in=base_backend.capabilities.cost_per_1m_in,
-        cost_per_1m_out=base_backend.capabilities.cost_per_1m_out,
-    )
-    ledger.record(
-        bucket="shrink",
-        prompt_tokens=rb.prompt_tokens,
-        completion_tokens=rb.completion_tokens,
-        reasoning_tokens=rb.reasoning_tokens,
-        cost_per_1m_in=cand_backend.capabilities.cost_per_1m_in,
-        cost_per_1m_out=cand_backend.capabilities.cost_per_1m_out,
-    )
+    prefix_locked: bool = False,
+) -> bool | None:
+    if prefix_locked:
+        pair = invoke_pair_billed(
+            candidate,
+            contract,
+            base_backend,
+            cand_backend,
+            ledger,
+            bucket="shrink",
+            temperature=0.2,
+            seed=seed,
+            run_warm_setup=True,
+        )
+        if pair is None:
+            return None
+        ra, rb, cold_ok = pair
+        effective_cold = cold_control_passed_both and cold_ok
+    else:
+        if ledger.exhausted():
+            return None
+        ra = base_backend.invoke(candidate, contract.system_prompt, temperature=0.2, seed=seed)
+        rb = cand_backend.invoke(candidate, contract.system_prompt, temperature=0.2, seed=seed)
+        ledger.record(
+            bucket="shrink",
+            prompt_tokens=ra.prompt_tokens,
+            completion_tokens=ra.completion_tokens,
+            reasoning_tokens=ra.reasoning_tokens,
+            cost_per_1m_in=base_backend.capabilities.cost_per_1m_in,
+            cost_per_1m_out=base_backend.capabilities.cost_per_1m_out,
+        )
+        ledger.record(
+            bucket="shrink",
+            prompt_tokens=rb.prompt_tokens,
+            completion_tokens=rb.completion_tokens,
+            reasoning_tokens=rb.reasoning_tokens,
+            cost_per_1m_in=cand_backend.capabilities.cost_per_1m_in,
+            cost_per_1m_out=cand_backend.capabilities.cost_per_1m_out,
+        )
+        effective_cold = cold_control_passed_both
+
+    if ra.error or rb.error:
+        return False
+
     verdict = evaluate_pair(
-        candidate, ra, rb, contract, cold_control_passed_both=cold_control_passed_both
+        candidate, ra, rb, contract, cold_control_passed_both=effective_cold
     )
     return verdict.kind == VerdictKind.HARD_REGRESSION and verdict.failure_class == target_failure_class
 
@@ -106,15 +131,18 @@ def shrink_counterexample(
             cand.cache_mode = original.cache_mode
             cand.warm_prefix = original.warm_prefix
         screen_calls += 1
-        ok = _reproduces_once(
-            cand,
-            target_failure_class,
-            contract,
-            base_backend,
-            cand_backend,
-            ledger,
-            seed=90_000 + screen_calls,
-            cold_control_passed_both=cold_flag,
+        ok = bool(
+            _reproduces_once(
+                cand,
+                target_failure_class,
+                contract,
+                base_backend,
+                cand_backend,
+                ledger,
+                seed=90_000 + screen_calls,
+                cold_control_passed_both=cold_flag,
+                prefix_locked=prefix_locked,
+            )
         )
         if ok:
             current = cand
@@ -188,14 +216,13 @@ def shrink_counterexample(
     # Single final Stage-2 re-confirmation if we actually shrank the input
     shrunk_chars = _measure_chars(current)
     reconfirmed = True
-    if shrunk_chars < orig_chars and not ledger.exhausted():
+    if shrunk_chars < orig_chars:
         hits = 0
         ran = 0
         for r in range(reconfirm_k):
             if ledger.exhausted():
                 break
-            ran += 1
-            if _reproduces_once(
+            res = _reproduces_once(
                 current,
                 target_failure_class,
                 contract,
@@ -204,10 +231,16 @@ def shrink_counterexample(
                 ledger,
                 seed=95_000 + r,
                 cold_control_passed_both=cold_flag,
-            ):
+                prefix_locked=prefix_locked,
+            )
+            if res is None:
+                break
+            ran += 1
+            if res:
                 hits += 1
-        # Require >= 60% reproduction on final check; otherwise roll back safely to unshrunk original
-        if ran > 0 and (hits / ran) < 0.60:
+        # Require enough reconfirm checks and >= 60% reproduction; otherwise roll back to unshrunk original
+        min_reconfirm = max(2, reconfirm_k // 2)
+        if ran < min_reconfirm or (hits / ran) < 0.60:
             reconfirmed = False
             current = copy.deepcopy(original)
             shrunk_chars = orig_chars

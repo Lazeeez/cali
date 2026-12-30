@@ -29,13 +29,13 @@ The demo writes a certificate, an HTML report and a Pytest file to `runs/cali_de
 ```python
 import openai, cali
 
-client = cali.wrap(openai.OpenAI(), out="cali.yaml")
+client = cali.wrap(openai.OpenAI(), out_path="cali.yaml")
 # Then use client.responses.create(...) or client.chat.completions.create(...) as usual.
 ```
 
 You can also [import MCP tools, an OpenAPI file or saved traces](https://github.com/Lazeeez/cali/blob/main/docs/usage.md#create-a-contract).
 
-**2. Compare models.** This calls the provider and costs money. `--max-usd` limits the spend for each candidate.
+**2. Compare models.** This calls the provider and costs money. Cali stops each candidate once reported spending reaches `--max-usd`. Requests already in flight can exceed that amount. For unlisted remote models, supply `--price MODEL=INPUT,OUTPUT` in USD per million tokens.
 
 ```bash
 export OPENAI_API_KEY=...

@@ -133,6 +133,41 @@ def _is_truncation(resp: ModelResponse, max_tokens: int) -> str | None:
     return None
 
 
+def _json_equals(a: Any, b: Any) -> bool:
+    """JSON-typed equality that distinguishes bool from int (True != 1, False != 0)."""
+    if isinstance(a, bool) != isinstance(b, bool):
+        return False
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_json_equals(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_json_equals(x, y) for x, y in zip(a, b, strict=True))
+    return bool(a == b)
+
+
+def _json_in(val: Any, items: Any) -> bool:
+    if not isinstance(items, (list, tuple, set)):
+        return False
+    return any(_json_equals(val, item) for item in items)
+
+
+def _matches_json_type(val: Any, jtype: str) -> bool:
+    if jtype == "null":
+        return val is None
+    if jtype == "boolean":
+        return isinstance(val, bool)
+    if jtype == "integer":
+        return isinstance(val, int) and not isinstance(val, bool)
+    if jtype == "number":
+        return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+    if jtype == "string":
+        return isinstance(val, str)
+    if jtype == "array":
+        return isinstance(val, list)
+    if jtype == "object":
+        return isinstance(val, dict)
+    return True
+
+
 def _validate_value_against_schema(
     prop_name: str, val: Any, prop_schema: dict[str, Any]
 ) -> str | None:
@@ -149,24 +184,13 @@ def _validate_value_against_schema(
             return f"Argument '{prop_name}' is null but expected {sorted(allowed_types)}"
         return None
 
-    if "integer" in allowed_types and "number" not in allowed_types:
-        if isinstance(val, bool) or not isinstance(val, int):
-            return f"Argument '{prop_name}'={val!r} is not an integer"
-    elif "number" in allowed_types:
-        if isinstance(val, bool) or not isinstance(val, (int, float)):
-            return f"Argument '{prop_name}'={val!r} is not a number"
-        if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+    if allowed_types:
+        if isinstance(val, float) and not math.isfinite(val) and "number" in allowed_types:
             return f"Argument '{prop_name}' is non-finite ({val})"
-    elif "string" in allowed_types and not isinstance(val, str):
-        return f"Argument '{prop_name}'={val!r} is not a string"
-    elif "boolean" in allowed_types and not isinstance(val, bool):
-        return f"Argument '{prop_name}'={val!r} is not a boolean"
-    elif "array" in allowed_types and not isinstance(val, list):
-        return f"Argument '{prop_name}'={val!r} is not an array"
-    elif "object" in allowed_types and not isinstance(val, dict):
-        return f"Argument '{prop_name}'={val!r} is not an object"
+        if not any(_matches_json_type(val, t) for t in allowed_types):
+            return f"Argument '{prop_name}'={val!r} does not match expected type(s) {sorted(allowed_types)}"
 
-    if "enum" in prop_schema and val not in prop_schema["enum"]:
+    if "enum" in prop_schema and not _json_in(val, prop_schema["enum"]):
         return f"Argument '{prop_name}'={val!r} not in enum {prop_schema['enum']}"
 
     if isinstance(val, (int, float)) and not isinstance(val, bool):
@@ -180,8 +204,13 @@ def _validate_value_against_schema(
     if isinstance(val, str):
         if "minLength" in prop_schema and len(val) < prop_schema["minLength"]:
             return f"Argument '{prop_name}' shorter than minLength={prop_schema['minLength']}"
-        if "pattern" in prop_schema and not re.search(prop_schema["pattern"], val):
-            return f"Argument '{prop_name}'={val!r} fails pattern {prop_schema['pattern']!r}"
+        if "pattern" in prop_schema:
+            try:
+                matched = bool(re.search(prop_schema["pattern"], val))
+            except re.error:
+                matched = True
+            if not matched:
+                return f"Argument '{prop_name}'={val!r} fails pattern {prop_schema['pattern']!r}"
 
     return None
 
@@ -272,17 +301,17 @@ def _check_invariant(inv: InvariantSpec, resp: ModelResponse, context_blob: str)
         if inv.arg is None:
             continue
         val = c.arguments.get(inv.arg)
-        if inv.kind == "arg_equals" and val != inv.value:
+        if inv.kind == "arg_equals" and not _json_equals(val, inv.value):
             return Violation(
                 FailureClass.SEMANTIC_ARG_CORRUPTION,
                 inv.description or f"{c.name}.{inv.arg} expected {inv.value!r}, got {val!r}",
             )
-        if inv.kind == "arg_in" and val not in (inv.value or []):
+        if inv.kind == "arg_in" and not _json_in(val, inv.value or []):
             return Violation(
                 FailureClass.SEMANTIC_ARG_CORRUPTION,
                 inv.description or f"{c.name}.{inv.arg}={val!r} not in allowed {inv.value!r}",
             )
-        if inv.kind == "arg_not_in" and val in (inv.value or []):
+        if inv.kind == "arg_not_in" and _json_in(val, inv.value or []):
             return Violation(
                 FailureClass.SEMANTIC_ARG_CORRUPTION,
                 inv.description or f"{c.name}.{inv.arg}={val!r} is disallowed",
@@ -435,12 +464,41 @@ def evaluate_pair(
         )
 
     base_out = max(resp_a.total_billed_output_tokens, 32)
-    token_delta = resp_b.total_billed_output_tokens - resp_a.total_billed_output_tokens
-    if (
+    cand_out = max(resp_b.total_billed_output_tokens, 32)
+    token_delta_b = resp_b.total_billed_output_tokens - resp_a.total_billed_output_tokens
+    token_delta_a = resp_a.total_billed_output_tokens - resp_b.total_billed_output_tokens
+
+    b_tok_breach = (
         contract.sla_token_multiplier > 0
         and resp_b.total_billed_output_tokens > contract.sla_token_multiplier * base_out
-        and token_delta >= 150
-    ):
+        and token_delta_b >= 150
+    )
+    a_tok_breach = (
+        contract.sla_token_multiplier > 0
+        and resp_a.total_billed_output_tokens > contract.sla_token_multiplier * cand_out
+        and token_delta_a >= 150
+    )
+    b_lat_breach = (
+        contract.sla_latency_ms is not None
+        and resp_a.latency_ms <= contract.sla_latency_ms
+        and resp_b.latency_ms > contract.sla_latency_ms
+    )
+    a_lat_breach = (
+        contract.sla_latency_ms is not None
+        and resp_b.latency_ms <= contract.sla_latency_ms
+        and resp_a.latency_ms > contract.sla_latency_ms
+    )
+
+    if (b_tok_breach or b_lat_breach) and (a_tok_breach or a_lat_breach):
+        return DifferentialVerdict(
+            kind=VerdictKind.BOTH_FAIL,
+            failure_class=None,
+            detail="Both models breached SLA on opposite dimensions (tokens vs latency)",
+            violations_a=va,
+            violations_b=vb,
+        )
+
+    if b_tok_breach:
         return DifferentialVerdict(
             kind=VerdictKind.HARD_REGRESSION,
             failure_class=FailureClass.COST_LATENCY_SLA_BREACH,
@@ -453,17 +511,38 @@ def evaluate_pair(
             violations_b=vb,
         )
 
-    if (
-        contract.sla_latency_ms is not None
-        and resp_a.latency_ms <= contract.sla_latency_ms
-        and resp_b.latency_ms > contract.sla_latency_ms
-    ):
+    if b_lat_breach:
         return DifferentialVerdict(
             kind=VerdictKind.HARD_REGRESSION,
             failure_class=FailureClass.COST_LATENCY_SLA_BREACH,
             detail=(
                 f"Candidate latency {resp_b.latency_ms:.0f}ms exceeded SLA "
                 f"{contract.sla_latency_ms:.0f}ms (baseline {resp_a.latency_ms:.0f}ms)"
+            ),
+            violations_a=va,
+            violations_b=vb,
+        )
+
+    if a_tok_breach:
+        return DifferentialVerdict(
+            kind=VerdictKind.LEAPFROG_IMPROVEMENT,
+            failure_class=None,
+            detail=(
+                f"Baseline output+reasoning tokens exploded from {resp_b.total_billed_output_tokens} "
+                f"to {resp_a.total_billed_output_tokens} "
+                f"(>{contract.sla_token_multiplier:.1f}x candidate)"
+            ),
+            violations_a=va,
+            violations_b=vb,
+        )
+
+    if a_lat_breach:
+        return DifferentialVerdict(
+            kind=VerdictKind.LEAPFROG_IMPROVEMENT,
+            failure_class=None,
+            detail=(
+                f"Baseline latency {resp_a.latency_ms:.0f}ms exceeded SLA "
+                f"{contract.sla_latency_ms:.0f}ms (candidate {resp_b.latency_ms:.0f}ms)"
             ),
             violations_a=va,
             violations_b=vb,

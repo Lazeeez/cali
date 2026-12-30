@@ -38,6 +38,21 @@ export interface DdminInfo {
   prefix_locked: boolean;
 }
 
+export interface ContractToolSpec {
+  name: string;
+  description?: string;
+  input_schema?: Record<string, unknown>;
+  inputSchema?: Record<string, unknown>;
+}
+
+export interface InvariantRecord {
+  kind: string;
+  tool?: string | null;
+  arg?: string | null;
+  value?: unknown;
+  description?: string;
+}
+
 export interface CounterexampleRecord {
   regime?: string;
   base_model?: string;
@@ -60,6 +75,8 @@ export interface CounterexampleRecord {
   warm_prefix?: string;
   expected_tool?: string | null;
   forbidden_tools?: string[];
+  require_tool_call?: boolean;
+  invariants?: InvariantRecord[];
   messages: ChatMessage[];
   response_a: CompactModelResponse;
   response_b: CompactModelResponse;
@@ -84,6 +101,7 @@ export interface CandidateSweepResult {
   api_errors: number;
   confirmed_regression_count: number;
   confirmed_by_class: Record<string, number>;
+  confirmed_regression_ucb95?: number;
   regression_rate_ucb95: number;
   mde_80pct: number;
   e_process_max: number;
@@ -105,6 +123,8 @@ export interface CaliDiffCertificate {
     domain: string;
     source_sha256: string;
     tool_count: number;
+    tool_choice?: string;
+    tools?: ContractToolSpec[];
     system_prompt: string;
     preflight_findings: Array<{ code: string; severity: string; message: string }>;
   };

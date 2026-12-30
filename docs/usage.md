@@ -45,8 +45,9 @@ local vLLM or other OpenAI-compatible server, use `--base-url`, and `--cand-url`
 | Option | Default | What it does |
 |---|---:|---|
 | `--mode` | `synthetic` | `live` calls real models. The default simulates them. |
-| `--max-usd` | 0.50 | Stops a candidate when it has cost this much. |
-| `--budget-tokens` | 120,000 | Token limit for each candidate. |
+| `--max-usd` | 0.50 | Stops after reported spending reaches this amount per candidate. In-flight requests can overshoot. |
+| `--budget-tokens` | 120,000 | Stops after reported token use reaches this threshold per candidate. |
+| `--price` | Built-in rates | Repeat for each unlisted remote model, including the generator. Match the exact model spec, e.g. `--price openai:custom=1,5` for $1 input and $5 output per million tokens. Use `0,0` for free service. Loopback endpoints default to free. |
 | `--confirm-k` | 10 | Fresh samples used to confirm each suspect. |
 | `--confirm-max-k` | 30 | More samples for suspects that fail only sometimes. |
 | `--min-cases` | 10 | Usable cases a candidate needs before it can pass. |

@@ -10,7 +10,7 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 export interface VerificationOutcome {
-  status: "intact" | "mismatch" | "missing";
+  status: "intact" | "mismatch" | "missing" | "error";
   signed: boolean;
   message: string;
 }
@@ -70,11 +70,20 @@ export function toPythonLiteral(value: unknown, indent = 0): string {
   return JSON.stringify(value);
 }
 
+function safeDocstringText(value: unknown): string {
+  return String(value ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, "'");
+}
+
 /** Same live replay test as `cali export --format pytest`. */
 export function exportCertToPytest(cert: CaliDiffCertificate): string {
+  const contractTools = cert.contract.tools ?? [];
   const cases = collectCertificateCounterexamples(cert).map(({ candidate, bug }) => ({
     contract_id: cert.contract.id,
     system_prompt: cert.contract.system_prompt,
+    tool_choice: cert.contract.tool_choice ?? "auto",
     candidate_model: candidate,
     case_id: bug.case_id,
     failure_class: bug.failure_class,
@@ -84,8 +93,12 @@ export function exportCertToPytest(cert: CaliDiffCertificate): string {
     warm_prefix: bug.warm_prefix ?? "",
     expected_tool: bug.expected_tool ?? null,
     forbidden_tools: bug.forbidden_tools ?? [],
+    require_tool_call: bug.require_tool_call ?? Boolean(bug.expected_tool),
+    invariants: bug.invariants ?? [],
   }));
-  return `"""Exported by Cali Studio (cert=${cert.certificate_sha256.slice(0, 12)}).
+  const safeSha = safeDocstringText((cert.certificate_sha256 ?? "").slice(0, 12));
+  const safeContractId = safeDocstringText(cert.contract.id);
+  return `"""Exported by Cali Studio (cert=${safeSha}) for contract \`${safeContractId}\`.
 
 Replays each confirmed regression against a live OpenAI-compatible model:
     CALI_TARGET_MODEL=your-model pytest this_file.py
@@ -97,10 +110,34 @@ import os
 
 import pytest
 
-from cali.contract import TestInput, ToolSpec
+from cali.contract import Contract, InvariantSpec, TestInput, ToolSpec
+from cali.oracle import check_contract_compliance
 from cali.runner import OpenAICompatBackend, capabilities_for_endpoint
 
+CONTRACT_TOOLS = ${toPythonLiteral(contractTools)}
+
 REGRESSION_CASES = ${toPythonLiteral(cases)}
+
+
+def _build_tools(case: dict) -> list[ToolSpec]:
+    if CONTRACT_TOOLS:
+        return [
+            ToolSpec(
+                name=str(t["name"]),
+                description=str(t.get("description", "")),
+                input_schema=dict(t.get("input_schema") or t.get("inputSchema") or {"type": "object"}),
+            )
+            for t in CONTRACT_TOOLS
+        ]
+    names: list[str] = []
+    if case.get("expected_tool"):
+        names.append(str(case["expected_tool"]))
+    for forb in case.get("forbidden_tools") or []:
+        if str(forb) not in names:
+            names.append(str(forb))
+    if not names:
+        names.append("tool")
+    return [ToolSpec(name=n, description="", input_schema={"type": "object"}) for n in names]
 
 
 @pytest.mark.parametrize("case", REGRESSION_CASES, ids=[c["case_id"] for c in REGRESSION_CASES])
@@ -111,32 +148,48 @@ def test_cali_migration_regression(case: dict) -> None:
 
     base_url = os.environ.get("CALI_BASE_URL", "https://api.openai.com/v1")
     api_key = os.environ.get("CALI_API_KEY") or os.environ.get("OPENAI_API_KEY") or "EMPTY"
-    backend = OpenAICompatBackend(
+    tools = _build_tools(case)
+    invariants = [
+        InvariantSpec(
+            kind=str(inv["kind"]),
+            tool=inv.get("tool"),
+            arg=inv.get("arg"),
+            value=inv.get("value"),
+            description=str(inv.get("description", "")),
+        )
+        for inv in (case.get("invariants") or [])
+        if isinstance(inv, dict) and "kind" in inv
+    ]
+    contract = Contract(
+        id=case["contract_id"],
+        name=case["contract_id"],
+        domain="exported",
+        system_prompt=case.get("system_prompt", ""),
+        tools=tools,
+        tool_choice=str(case.get("tool_choice", "auto")),
+        default_max_tokens=int(case.get("max_tokens", 1024)),
+    )
+    t_in = TestInput(
+        case_id=case["case_id"],
+        contract_id=case["contract_id"],
+        messages=case["messages"],
+        tools=tools,
+        tool_choice=contract.tool_choice,
+        max_tokens=int(case.get("max_tokens", 1024)),
+        cache_mode=str(case.get("cache_mode", "cold")),
+        warm_prefix=str(case.get("warm_prefix", "")),
+        expected_tool=case.get("expected_tool"),
+        forbidden_tools=list(case.get("forbidden_tools") or []),
+        require_tool_call=bool(case.get("require_tool_call", bool(case.get("expected_tool")))),
+        invariants=invariants,
+    )
+    with OpenAICompatBackend(
         base_url, model, api_key=api_key, capabilities=capabilities_for_endpoint(base_url, model)
-    )
-    resp = backend.invoke(
-        TestInput(
-            case_id=case["case_id"],
-            contract_id=case["contract_id"],
-            messages=case["messages"],
-            tools=[ToolSpec(name=case["expected_tool"] or "tool", description="", input_schema={"type": "object"})],
-            max_tokens=case["max_tokens"],
-            cache_mode=case["cache_mode"],
-            warm_prefix=case["warm_prefix"],
-            expected_tool=case["expected_tool"],
-            forbidden_tools=case["forbidden_tools"],
-            require_tool_call=bool(case["expected_tool"]),
-        ),
-        case["system_prompt"],
-    )
+    ) as backend:
+        resp = backend.invoke(t_in, case.get("system_prompt", ""))
     assert not resp.error, f"API error: {resp.error}"
-    assert resp.finish_reason != "length", "THINKING_BUDGET_TRUNCATION reproduced"
-    assert resp.stop_reason != "refusal", "LEGACY_PROMPT_REFUSAL reproduced"
-    called = [tc.name for tc in resp.tool_calls]
-    if case["expected_tool"]:
-        assert case["expected_tool"] in called, f"Expected {case['expected_tool']}, got {called}"
-    for forbidden in case["forbidden_tools"]:
-        assert forbidden not in called, f"Invoked forbidden tool {forbidden}"
+    violations = check_contract_compliance(t_in, resp, contract)
+    assert violations == [], "; ".join(f"{v.failure_class}: {v.detail}" for v in violations)
 `;
 }
 

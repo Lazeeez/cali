@@ -220,7 +220,7 @@ def _build_cali_prose_only_stream(
     for i in range(n_cases):
         cell_id = prose_cells[i % len(prose_cells)] if i < len(prose_cells) else rng.choice(prose_cells)
         t_in = synthesize_case_for_cell(contract, cell_id, i, decoding_mode=decoding_mode, rng=rng)
-        t_in.case_id = f"afprose_{contract.id}_{i:04d}"
+        t_in.case_id = f"caliprose_{contract.id}_{i:04d}"
         t_in.source_generator = "cali_prose_only"
         stream.append(t_in)
     return stream

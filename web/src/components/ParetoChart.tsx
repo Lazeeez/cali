@@ -57,7 +57,7 @@ export const ParetoChart: React.FC<ParetoChartProps> = ({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
-            Pareto Frontier: Cost vs. 95% Regression UCB
+            Pareto Frontier: Cost vs. Stage-1 95% Regression UCB
           </h3>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
             Bottom-left is optimal. Click any candidate node to inspect its counterexamples.
@@ -123,7 +123,7 @@ export const ParetoChart: React.FC<ParetoChartProps> = ({
           transform={`rotate(-90 14 ${PAD.top + plotH / 2})`}
           className="fill-zinc-500 text-[11px] dark:fill-zinc-400"
         >
-          95% Regression UCB (%)
+          Stage-1 95% Regression UCB (%)
         </text>
 
         {paretoPts.length >= 2 && (
@@ -164,8 +164,17 @@ export const ParetoChart: React.FC<ParetoChartProps> = ({
           return (
             <g
               key={c.candidate_name}
+              role="button"
+              tabIndex={0}
+              aria-label={`Select candidate ${c.candidate_name}: ${c.verdict}, $${c.usd_per_1k_tasks.toFixed(3)} per 1k tasks, Stage-1 95% UCB ${(c.regression_rate_ucb95 * 100).toFixed(1)}%`}
               onClick={() => onSelectCandidate(c.candidate_name)}
-              className="cursor-pointer"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelectCandidate(c.candidate_name);
+                }
+              }}
+              className="cursor-pointer focus:outline-none"
             >
               {isSelected && <circle cx={cx} cy={cy} r={14} fill={color} opacity="0.18" />}
               <circle

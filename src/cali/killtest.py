@@ -17,7 +17,6 @@ from cali.oracle import (
     FailureClass,
     ModelResponse,
     VerdictKind,
-    check_contract_compliance,
     evaluate_pair,
 )
 from cali.runner import ModelBackend, TokenLedger, invoke_pair_billed, is_fatal_quota_error
@@ -177,9 +176,7 @@ def _run_shared_discovery_and_confirm(
             stream_idx += 1
 
         iteration += 1
-        stage1_cases_run += 1
-
-        ra, rb, cold_ok = invoke_pair_billed(
+        pair = invoke_pair_billed(
             test_input,
             contract,
             base_backend,
@@ -189,6 +186,10 @@ def _run_shared_discovery_and_confirm(
             temperature=0.2,
             seed=1000 + iteration,
         )
+        if pair is None:
+            break
+        stage1_cases_run += 1
+        ra, rb, cold_ok = pair
         if ra.error or rb.error:
             api_errors += 1
             consecutive_api_errors += 1
@@ -236,7 +237,7 @@ def _run_shared_discovery_and_confirm(
         for rep in range(confirm_k):
             if ledger.exhausted() or fatal_quota_error:
                 break
-            ra, rb, cold_ok = invoke_pair_billed(
+            pair = invoke_pair_billed(
                 test_input,
                 contract,
                 base_backend,
@@ -247,6 +248,9 @@ def _run_shared_discovery_and_confirm(
                 seed=50_000 + rep * 37 + len(raw_confirmations),
                 run_warm_setup=(rep == 0),
             )
+            if pair is None:
+                break
+            ra, rb, cold_ok = pair
             if ra.error or rb.error:
                 err_msg = ra.error or rb.error or ""
                 if is_fatal_quota_error(err_msg):
@@ -256,11 +260,13 @@ def _run_shared_discovery_and_confirm(
                 continue
             if rep == 0:
                 cached_cold_ok = cold_ok
-            va = check_contract_compliance(test_input, ra, contract)
-            vb = check_contract_compliance(test_input, rb, contract)
             v_pair = evaluate_pair(test_input, ra, rb, contract, cold_control_passed_both=cached_cold_ok)
-            a_pass = len(va) == 0
-            b_pass = (len(vb) == 0) and (v_pair.kind != VerdictKind.HARD_REGRESSION)
+            a_pass = (not v_pair.violations_a) and (
+                v_pair.kind not in (VerdictKind.LEAPFROG_IMPROVEMENT, VerdictKind.BOTH_FAIL)
+            )
+            b_pass = (not v_pair.violations_b) and (
+                v_pair.kind not in (VerdictKind.HARD_REGRESSION, VerdictKind.BOTH_FAIL)
+            )
             outcomes.append((a_pass, b_pass))
             if len(outcomes) == pilot_k and not any(ap and (not bp) for ap, bp in outcomes):
                 break

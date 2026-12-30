@@ -26,7 +26,6 @@ from cali.oracle import (
     FailureClass,
     ModelResponse,
     VerdictKind,
-    check_contract_compliance,
     evaluate_pair,
 )
 from cali.runner import ModelBackend, TokenLedger, invoke_pair_billed
@@ -149,7 +148,7 @@ def _assign_verdicts(
 
     clean = [c for c in ranked if c.verdict == VERDICT_PASS]
     if clean:
-        min(clean, key=lambda c: (c.usd_per_1k_tasks, c.p95_latency_ms)).verdict = VERDICT_SAFE
+        min(clean, key=lambda c: (c.usd_per_1k_tasks, c.p95_latency_ms, c.candidate_name)).verdict = VERDICT_SAFE
 
 
 def _run_replicates(
@@ -164,15 +163,16 @@ def _run_replicates(
     start_rep: int,
     cold_ok: bool,
     futility_at: int | None,
-) -> tuple[list[tuple[bool, bool]], int, bool]:
+) -> tuple[list[tuple[bool, bool]], int, bool, int]:
     """Run up to `n` fresh paired replicates. Replicates with an API error are dropped, never scored."""
     outcomes: list[tuple[bool, bool]] = []
     errors = 0
+    attempted = 0
     for i in range(n):
         if ledger.exhausted():
             break
         rep = start_rep + i
-        ra, rb, cold = invoke_pair_billed(
+        pair = invoke_pair_billed(
             test_input,
             contract,
             base_backend,
@@ -182,6 +182,10 @@ def _run_replicates(
             seed=60_000 + rep * 29 + seed_offset,
             run_warm_setup=(rep == 0),
         )
+        if pair is None:
+            break
+        attempted += 1
+        ra, rb, cold = pair
         if rep == 0:
             cold_ok = cold
         if ra.error or rb.error:
@@ -190,12 +194,16 @@ def _run_replicates(
                 break
             continue
         vp = evaluate_pair(test_input, ra, rb, contract, cold_control_passed_both=cold_ok)
-        a_pass = not check_contract_compliance(test_input, ra, contract)
-        b_pass = not check_contract_compliance(test_input, rb, contract) and vp.kind != VerdictKind.HARD_REGRESSION
+        a_pass = (not vp.violations_a) and (
+            vp.kind not in (VerdictKind.LEAPFROG_IMPROVEMENT, VerdictKind.BOTH_FAIL)
+        )
+        b_pass = (not vp.violations_b) and (
+            vp.kind not in (VerdictKind.HARD_REGRESSION, VerdictKind.BOTH_FAIL)
+        )
         outcomes.append((a_pass, b_pass))
         if futility_at and len(outcomes) == futility_at and not any(ap and not bp for ap, bp in outcomes):
             break
-    return outcomes, errors, cold_ok
+    return outcomes, errors, cold_ok, attempted
 
 
 def run_sweep(
@@ -222,13 +230,19 @@ def run_sweep(
     a second look of up to `confirm_max_k` replicates, which is what makes intermittent failures detectable.
     Set `confirm_max_k <= confirm_k` for the single-look procedure used in the published study.
     """
+    participants = [base_backend, *candidate_backends]
+    if generator_backend is not None and hybrid_scenarios_n > 0:
+        participants.append(generator_backend)
+    unknown = [m.name for m in participants if not m.capabilities.pricing_known]
+    if unknown:
+        raise ValueError("Missing model pricing for " + ", ".join(unknown) + ". Supply --price MODEL=INPUT,OUTPUT.")
     base_latencies: list[float] = []
     base_costs_per_call: list[float] = []
     base_fps: set[str] = set()
 
     shared_gen_ledger = TokenLedger(max_tokens=budget_tokens_per_candidate, max_usd=max_usd_per_candidate)
     tier2_scenarios: list[TestInput] = []
-    if generator_backend is not None and hybrid_scenarios_n > 0:
+    if generator_backend is not None and hybrid_scenarios_n > 0 and not shared_gen_ledger.exhausted():
         tier2_scenarios = synthesize_hybrid_scenarios(
             contract,
             generator_backend,
@@ -238,8 +252,10 @@ def run_sweep(
         )
 
     cand_reports: list[CandidateSweepResult] = []
-    for c_idx, cand_backend in enumerate(candidate_backends):
-        rng = random.Random(rng_seed + c_idx * 97)
+    for cand_backend in candidate_backends:
+        # Give every candidate the same starting scenarios. Later coverage can
+        # diverge when a candidate exposes a new regression.
+        rng = random.Random(rng_seed)
         ledger = TokenLedger(max_tokens=budget_tokens_per_candidate, max_usd=max_usd_per_candidate)
         if candidate_backends:
             ledger.generator_tokens = shared_gen_ledger.generator_tokens // len(candidate_backends)
@@ -280,8 +296,7 @@ def run_sweep(
                 )
 
             iteration += 1
-            stage1_cases_run += 1
-            ra, rb, cold_ok = invoke_pair_billed(
+            pair = invoke_pair_billed(
                 test_input,
                 contract,
                 base_backend,
@@ -290,6 +305,10 @@ def run_sweep(
                 bucket="discovery",
                 seed=2000 + iteration,
             )
+            if pair is None:
+                break
+            stage1_cases_run += 1
+            ra, rb, cold_ok = pair
             if ra.model_fingerprint:
                 base_fps.add(ra.model_fingerprint)
             if rb.model_fingerprint:
@@ -338,7 +357,7 @@ def run_sweep(
             if ledger.exhausted():
                 unresolved.add(f"{cell_id}|{fail_str}")
                 continue
-            outcomes, errs, cold_ok = _run_replicates(
+            outcomes, errs, cold_ok, attempted = _run_replicates(
                 confirm_k,
                 test_input=t_in,
                 contract=contract,
@@ -351,7 +370,7 @@ def run_sweep(
                 futility_at=pilot_k,
             )
             confirmation_errors += errs
-            looks.append((cell_id, fail_str, t_in, outcomes, cold_ok, confirm_k))
+            looks.append((cell_id, fail_str, t_in, outcomes, cold_ok, attempted))
             meta_by_id[t_in.case_id] = (t_in, f_cls, detail, ra_s1, rb_s1)
 
         first = [
@@ -364,18 +383,21 @@ def run_sweep(
         final = list(first)
         for i in second_pass:
             r1 = first[i]
-            cell, fail, t_in, outs, cold_ok, n_done = looks[i]
+            cell, fail, t_in, outs, cold_ok, attempted_so_far = looks[i]
             if r1.n_regressions == 0 or combine_two_looks(r1.p_value, 1.0) * len(looks) <= 0.05:
                 continue
-            more, errs, _ = _run_replicates(
-                confirm_max_k - n_done,
+            needed = max(0, confirm_max_k - len(outs))
+            if needed <= 0:
+                continue
+            more, errs, _, _ = _run_replicates(
+                needed,
                 test_input=t_in,
                 contract=contract,
                 base_backend=base_backend,
                 cand_backend=cand_backend,
                 ledger=ledger,
                 seed_offset=i,
-                start_rep=n_done,
+                start_rep=attempted_so_far,
                 cold_ok=cold_ok,
                 futility_at=None,
             )
@@ -462,6 +484,8 @@ def run_sweep(
                     "warm_prefix": final_input.warm_prefix,
                     "expected_tool": final_input.expected_tool,
                     "forbidden_tools": list(final_input.forbidden_tools),
+                    "require_tool_call": final_input.require_tool_call,
+                    "invariants": [asdict(inv) for inv in final_input.invariants],
                     "response_a": ra_s1.to_compact_dict(),
                     "response_b": rb_s1.to_compact_dict(),
                     "shrink": shrink_info,
@@ -527,6 +551,15 @@ def run_sweep(
             "domain": contract.domain,
             "source_sha256": contract.source_sha256,
             "tool_count": len(contract.tools),
+            "tool_choice": contract.tool_choice,
+            "tools": [
+                {
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.input_schema,
+                }
+                for t in contract.tools
+            ],
             "system_prompt": contract.system_prompt,
             "preflight_findings": [asdict(f) for f in preflight_lint(contract)],
         },
@@ -595,7 +628,10 @@ def verify_signature(cert: dict[str, Any], public_key_pem: str) -> tuple[bool, s
     sig = cert.get("signature")
     if not isinstance(sig, dict) or not sig.get("value"):
         return False, "certificate is not signed"
-    key = serialization.load_pem_public_key(public_key_pem.encode("utf-8"))
+    try:
+        key = serialization.load_pem_public_key(public_key_pem.encode("utf-8"))
+    except (ValueError, TypeError):
+        return False, "the supplied public key is not a valid PEM key"
     if not isinstance(key, Ed25519PublicKey):
         return False, "the supplied public key is not an Ed25519 key"
     try:
@@ -613,12 +649,20 @@ class GateDecision:
 
 
 def gate_certificate(
-    cert: dict[str, Any], *, fail_on_regression: bool = True, fail_on_inconclusive: bool = True
+    cert: dict[str, Any],
+    *,
+    fail_on_regression: bool = True,
+    fail_on_inconclusive: bool = True,
+    public_key_pem: str | None = None,
 ) -> GateDecision:
     """Decide whether a CI step should pass. At least one candidate must have a clean, evidenced verdict."""
     ok, _, _ = verify_certificate(cert)
     if not ok:
         return GateDecision(False, "", "certificate hash is missing or does not match its contents")
+    if public_key_pem is not None:
+        sig_ok, sig_detail = verify_signature(cert, public_key_pem)
+        if not sig_ok:
+            return GateDecision(False, "", f"certificate signature invalid: {sig_detail}")
     cands = cert.get("candidates") or []
     # Certificates written before `valid_cases` existed could report a pass without evidence.
     evidenced = [c for c in cands if "valid_cases" in c]

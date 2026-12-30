@@ -235,9 +235,18 @@ export const BROWSER_PROVIDER_PRESETS: BrowserProviderPreset[] = [
   },
 ];
 
+const PROVIDER_SUGGESTED_MODELS: Record<string, string[]> = {
+  cerebras: ["llama-4-maverick", "llama-4-scout", "llama-3.3-70b-versatile", "qwen3-32b"],
+  ollama: ["qwen3:32b", "qwen3:14b", "llama3.3:70b"],
+  vllm: ["Qwen/Qwen3-32B", "Qwen/Qwen3-32B-AWQ"],
+};
+
 export function suggestedModelsForProvider(providerId: string): string[] {
   if (providerId === "openrouter") {
     return MODELS_CATALOG.filter((m) => m.providerId !== "vllm").map((m) => m.openRouterId);
+  }
+  if (providerId in PROVIDER_SUGGESTED_MODELS) {
+    return PROVIDER_SUGGESTED_MODELS[providerId];
   }
   const exact = MODELS_CATALOG.filter((m) => m.providerId === providerId).map((m) => m.id);
   if (exact.length > 0) return exact;

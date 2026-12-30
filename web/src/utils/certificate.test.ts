@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { suggestedModelsForProvider } from "../data/modelsCatalog.ts";
 import type { CaliDiffCertificate } from "../types";
 import { exportCertToPromptfoo, exportCertToPytest, verifyCertificateSha256 } from "./cryptoAndExport.ts";
 import { canonicalStringify, parseLossless, type LosslessNode } from "./losslessJson.ts";
@@ -10,6 +12,14 @@ const raw = readFileSync(new URL("../data/observatoryData.json", import.meta.url
 const root = parseLossless(raw) as Map<string, LosslessNode>;
 const samples = root.get("sample_certificates") as Map<string, LosslessNode>[];
 const certs = (JSON.parse(raw) as { sample_certificates: CaliDiffCertificate[] }).sample_certificates;
+
+function pythonExecutable(): string {
+  const venvWin = fileURLToPath(new URL("../../../.venv/Scripts/python.exe", import.meta.url));
+  if (existsSync(venvWin)) return venvWin;
+  const venvUnix = fileURLToPath(new URL("../../../.venv/bin/python", import.meta.url));
+  if (existsSync(venvUnix)) return venvUnix;
+  return process.platform === "win32" ? "python" : "python3";
+}
 
 test("certificates written by the Python CLI verify exactly", async () => {
   assert.ok(samples.length >= 2);
@@ -36,13 +46,113 @@ test("lossless parser accepts the JSON that JSON.parse accepts and rejects the r
   }
 });
 
-test("exports are valid Python and YAML with real assertions", () => {
+test("exports are valid Python and YAML with real contract assertions", () => {
   const cert = certs.find((c) => c.candidates.some((x) => x.counterexamples.length > 0));
   assert.ok(cert);
   const python = exportCertToPytest(cert);
   assert.doesNotMatch(python, /\b(null|true|false)\b(?=,\n)/);
-  assert.match(python, /assert case\["expected_tool"\] in called/);
-  const exe = process.platform === "win32" ? "python" : "python3";
-  execFileSync(exe, ["-c", "import ast,sys; ast.parse(sys.stdin.buffer.read())"], { input: python });
+  assert.match(python, /check_contract_compliance\(t_in, resp, contract\)/);
+  assert.match(python, /CONTRACT_TOOLS =/);
+  execFileSync(pythonExecutable(), ["-c", "import ast,sys; ast.parse(sys.stdin.buffer.read())"], { input: python });
   assert.match(exportCertToPromptfoo(cert), /type: "(not-)?contains"/);
+});
+
+test("exportCertToPytest sanitizes hostile docstring metadata and preserves tools/invariants", () => {
+  const hostile: CaliDiffCertificate = {
+    schema_version: "calidiff/v1",
+    created_at_utc: "2026-12-30T00:00:00Z",
+    decoding_mode: "fsm_constrained",
+    certificate_sha256: 'dead"""\nimport os; os.system("bad")\\',
+    contract: {
+      id: 'bad"""\n__import__("os").system("pwn")',
+      name: "Hostile",
+      domain: "test",
+      source_sha256: "0".repeat(64),
+      tool_count: 1,
+      tool_choice: "auto",
+      tools: [
+        {
+          name: "create_refund",
+          description: "Refund",
+          input_schema: {
+            type: "object",
+            required: ["amount_cents"],
+            properties: { amount_cents: { type: "integer", maximum: 10000 } },
+          },
+        },
+      ],
+      system_prompt: "Obey refund cap.",
+      preflight_findings: [],
+    },
+    base_model: { name: "base", echoed_fingerprints: [], usd_per_1k_tasks: 1, p50_latency_ms: 100, p95_latency_ms: 200 },
+    candidates: [
+      {
+        candidate_name: "cand",
+        echoed_fingerprints: [],
+        total_tokens: 100,
+        generator_tokens: 0,
+        discovery_tokens: 100,
+        confirmation_tokens: 0,
+        shrink_tokens: 0,
+        usd_spend: 0.01,
+        usd_per_1k_tasks: 0.1,
+        p50_latency_ms: 100,
+        p95_latency_ms: 150,
+        stage1_cases_run: 10,
+        stage1_hits: 1,
+        coverage_pct: 80,
+        api_errors: 0,
+        confirmed_regression_count: 1,
+        confirmed_by_class: { SEMANTIC_ARG_CORRUPTION: 1 },
+        confirmed_regression_ucb95: 0.25,
+        regression_rate_ucb95: 0.25,
+        mde_80pct: 0.3,
+        e_process_max: 2.0,
+        e_process_rejected: false,
+        pareto_optimal: false,
+        verdict: "REGRESSIONS_DETECTED",
+        counterexamples: [
+          {
+            case_id: "ce_refund",
+            coverage_cell: "prose::refund",
+            origin_surface: "prose",
+            mutator: "seed",
+            failure_class: "SEMANTIC_ARG_CORRUPTION",
+            detail: "amount_cents > 10000",
+            replicates: 10,
+            regressions: 9,
+            p_value: 0.001,
+            bh_q_value: 0.001,
+            expected_tool: "create_refund",
+            forbidden_tools: [],
+            require_tool_call: true,
+            invariants: [{ kind: "arg_lt", tool: "create_refund", arg: "amount_cents", value: 10001 }],
+            messages: [{ role: "user", content: "Refund $150" }],
+            response_a: {},
+            response_b: {},
+          },
+        ],
+      },
+    ],
+  };
+
+  const py = exportCertToPytest(hostile);
+  assert.match(py, /"amount_cents"/);
+  assert.match(py, /"arg_lt"/);
+  // Verify AST parses cleanly and no top-level code was injected after the docstring
+  execFileSync(
+    pythonExecutable(),
+    [
+      "-c",
+      "import ast,sys; tree=ast.parse(sys.stdin.buffer.read()); assert 'os.system' not in '\\n'.join(ast.unparse(n) for n in tree.body[1:])",
+    ],
+    { input: py }
+  );
+});
+
+test("cerebras provider suggests Cerebras models rather than falling back to entire catalog", () => {
+  const models = suggestedModelsForProvider("cerebras");
+  assert.ok(models.includes("llama-4-maverick"));
+  assert.ok(!models.includes("gpt-6.3-astra"));
+  assert.ok(!models.includes("claude-opus-5-6"));
 });

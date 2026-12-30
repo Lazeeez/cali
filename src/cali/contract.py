@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -175,14 +177,36 @@ def _parse_invariants(raw: list[dict[str, Any]] | None) -> list[InvariantSpec]:
 
 
 def save_contract(contract: Contract, path: str | Path) -> Path:
-    """Serialize a Contract to YAML or JSON based on extension."""
+    """Atomically serialize a Contract to YAML or JSON based on extension."""
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
     payload = contract.to_dict()
     if out.suffix.lower() == ".json":
-        out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        text = json.dumps(payload, indent=2) + "\n"
     else:
-        out.write_text(yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        text = yaml.safe_dump(payload, sort_keys=False, allow_unicode=True)
+
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=out.parent,
+            prefix=f".{out.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = fh.name
+            fh.write(text)
+            fh.flush()
+        os.replace(tmp_path, out)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
     return out
 
 

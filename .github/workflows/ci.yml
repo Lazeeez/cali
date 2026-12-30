@@ -6,14 +6,22 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   python-engine:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
       - name: Install package & dev dependencies
         run: pip install -e ".[dev]"
       - name: Lint with ruff
@@ -32,7 +40,7 @@ jobs:
         with:
           node-version: "22"
       - name: Install Studio dependencies
-        run: npm install
+        run: npm ci
       - name: Test certificate checks and exports
         run: npm test
       - name: Type-check & build Cali Studio

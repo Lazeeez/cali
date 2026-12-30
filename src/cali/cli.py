@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import random
+import secrets
 import sys
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import typer
 from rich.console import Console
@@ -118,6 +122,49 @@ def _resolve_api_key(base_url: str, *, provider: str = "") -> str:
     return key or "EMPTY"
 
 
+def _apply_pricing_overrides(
+    participants: list[tuple[str, ModelBackend]],
+    prices: list[str] | None,
+) -> None:
+    """Apply --price MODEL=INPUT,OUTPUT overrides and enforce known pricing on all live participants."""
+    for override in prices or []:
+        key, sep, rates = override.rpartition("=")
+        key = key.strip()
+        if not sep or not key:
+            raise typer.BadParameter(
+                f"Use --price MODEL=INPUT,OUTPUT with an exact model spec. Got {override!r}."
+            )
+        matches = [backend for spec, backend in participants if spec == key]
+        if not matches:
+            raise typer.BadParameter(
+                f"Use --price MODEL=INPUT,OUTPUT with an exact model spec. Got {override!r}."
+            )
+        rate_parts = rates.split(",")
+        if len(rate_parts) != 2:
+            raise typer.BadParameter("Expected --price MODEL=INPUT,OUTPUT.")
+        try:
+            input_rate, output_rate = float(rate_parts[0]), float(rate_parts[1])
+        except ValueError as exc:
+            raise typer.BadParameter("Expected --price MODEL=INPUT,OUTPUT.") from exc
+        if not all(math.isfinite(rate) and rate >= 0 for rate in (input_rate, output_rate)):
+            raise typer.BadParameter("Prices must be finite and nonnegative.")
+        for backend in matches:
+            backend.capabilities = replace(
+                backend.capabilities,
+                cost_per_1m_in=input_rate,
+                cost_per_1m_out=output_rate,
+                pricing_known=True,
+            )
+    for spec, backend in participants:
+        if not backend.capabilities.pricing_known:
+            raise typer.BadParameter(f"Missing model pricing. Supply --price {spec}=INPUT,OUTPUT.")
+
+
+def _md_cell(val: Any) -> str:
+    """Escape pipes and newlines so untrusted strings cannot break Markdown tables."""
+    return str(val).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+
+
 def _parse_model_spec(spec: str) -> tuple[str, str | None]:
     """Parse `model` or `model@effort` (e.g., `gpt-6.2-sol@medium`)."""
     _, model, effort = parse_provider_model_spec(spec)
@@ -141,14 +188,11 @@ def _build_live_backend(
     )
     api_key = _resolve_api_key(eff_url, provider=prov)
     if prov == "anthropic" or "api.anthropic.com" in eff_url.lower():
-        in_r, out_r = lookup_model_pricing(model)
         caps = capabilities_for_endpoint(
             eff_url,
             model,
             supports_fsm_strict=False,
             effort_override=effort,
-            cost_in_override=in_r,
-            cost_out_override=out_r,
         )
         return AnthropicBackend(model, api_key=api_key, base_url=eff_url, capabilities=caps)
     caps = capabilities_for_endpoint(
@@ -322,12 +366,13 @@ def sweep(
         help="Comma-separated candidate specs (`[provider:]model[@effort]`).",
     ),
     gen_model: str = typer.Option(
-        "gpt-6-luna",
-        help="Cheap LLM for Tier-2 hybrid scenario synthesis (pass 'none' to disable).",
+        "",
+        help="Cheap LLM for Tier-2 hybrid scenario synthesis (defaults to 'gpt-6-luna' on OpenAI, 'none' otherwise).",
     ),
     decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
     budget_tokens: int = typer.Option(120_000, help="Total token budget per candidate (--max-usd still applies)."),
-    max_usd: float = typer.Option(0.50, help="Hard USD circuit breaker per candidate."),
+    max_usd: float = typer.Option(0.50, help="Stop after reported spending reaches this amount per candidate."),
+    price: list[str] | None = typer.Option(None, help="Repeat MODEL=INPUT,OUTPUT in USD per million tokens."),
     confirm_k: int = typer.Option(10, help="Fresh Stage-2 replicates per deduped candidate."),
     confirm_max_k: int = typer.Option(
         30, help="Replicates allowed for suspects that fail only sometimes (set to confirm-k for a single look)."
@@ -343,6 +388,8 @@ def sweep(
 ) -> None:
     """Run a multi-candidate Cost-Risk-Latency Pareto sweep and emit a hash-sealed `.calidiff.json` certificate."""
     loaded = load_contract(contract)
+    base = base.strip()
+    gen_model = gen_model.strip()
     cand_specs = [c.strip() for c in cands.split(",") if c.strip()]
     if not cand_specs:
         raise typer.BadParameter("Provide at least one candidate in --cands.")
@@ -356,8 +403,8 @@ def sweep(
             rng_seed=seed,
         )
         cand_backends = []
-        for idx, spec in enumerate(cand_specs):
-            is_cheap = idx > 0 or "int4" in spec.lower() or "luna" in spec.lower()
+        for spec in cand_specs:
+            is_cheap = "int4" in spec.lower() or "luna" in spec.lower()
             cand_backends.append(
                 SyntheticQuantBackend(
                     name=f"{spec} [synthetic]",
@@ -371,11 +418,19 @@ def sweep(
                         cost_per_1m_out=0.50 if is_cheap else 5.0,
                         base_latency_ms=130.0 if is_cheap else 190.0,
                     ),
-                    rng_seed=seed + idx + 1,
+                    rng_seed=seed + 1,
                 )
             )
         gen_backend = None
+        effective_gen = "none"
     elif mode in ("openai", "live"):
+        base_prov, _, _ = parse_provider_model_spec(base, default_provider=provider)
+        if gen_model:
+            effective_gen = gen_model
+        elif base_prov == "openai" and (not base_url.strip() or "api.openai.com" in base_url.lower()):
+            effective_gen = "gpt-6-luna"
+        else:
+            effective_gen = "none"
         base_backend = _build_live_backend(base, default_provider=provider, url_override=base_url)
         cand_backends = [
             _build_live_backend(spec, default_provider=provider, url_override=cand_url or base_url)
@@ -383,13 +438,21 @@ def sweep(
         ]
         gen_backend = (
             None
-            if gen_model.lower() == "none"
+            if effective_gen.lower() == "none"
             else _build_live_backend(
-                gen_model, default_provider=provider, url_override=base_url, supports_fsm_strict=False
+                effective_gen, default_provider=provider, url_override=base_url, supports_fsm_strict=False
             )
         )
     else:
         raise typer.BadParameter("mode must be 'synthetic', 'live', or 'openai'")
+
+    participants: list[tuple[str, ModelBackend]] = [
+        (base, base_backend),
+        *zip(cand_specs, cand_backends, strict=True),
+    ]
+    if gen_backend is not None:
+        participants.append((effective_gen, gen_backend))
+    _apply_pricing_overrides(participants, price)
 
     cert = run_sweep(
         contract=loaded,
@@ -416,6 +479,7 @@ def sweep(
     table.add_column("Verdict")
     table.add_column("Confirmed Bugs", justify="right")
     table.add_column("Conf 95% UCB", justify="right")
+    table.add_column("Stage-1 95% UCB", justify="right")
     table.add_column("$/1k Tasks", justify="right")
     table.add_column("p95 (ms)", justify="right")
     table.add_column("Cov%", justify="right")
@@ -427,6 +491,7 @@ def sweep(
             c["verdict"],
             str(c["confirmed_regression_count"]),
             f"{c['confirmed_regression_ucb95'] * 100:.1f}%",
+            f"{c['regression_rate_ucb95'] * 100:.1f}%",
             f"${c['usd_per_1k_tasks']:.3f}",
             f"{c['p95_latency_ms']:.0f}",
             f"{c['coverage_pct']:.1f}%",
@@ -450,15 +515,26 @@ def gate(
     fail_on_inconclusive: bool = typer.Option(
         True, help="Fail when no candidate passed and any lacked evidence (API errors, budget, low coverage)."
     ),
+    pubkey: Path | None = typer.Option(
+        None, help="Trusted Ed25519 public key (PEM); requires a valid certificate signature."
+    ),
 ) -> None:
     """CI gate: exit 1 unless at least one candidate passed with enough evidence."""
     cert = json.loads(certificate.read_text(encoding="utf-8"))
+    pub_pem = pubkey.read_text(encoding="utf-8") if pubkey is not None else None
     decision = gate_certificate(
-        cert, fail_on_regression=fail_on_regression, fail_on_inconclusive=fail_on_inconclusive
+        cert,
+        fail_on_regression=fail_on_regression,
+        fail_on_inconclusive=fail_on_inconclusive,
+        public_key_pem=pub_pem,
     )
     if gh_out := os.environ.get("GITHUB_OUTPUT"):
+        delim = f"CALI_EOF_{secrets.token_hex(8)}"
         with open(gh_out, "a", encoding="utf-8") as fh:
-            fh.write(f"recommended={decision.recommended}\npassed={str(decision.passed).lower()}\n")
+            fh.write(
+                f"recommended<<{delim}\n{decision.recommended}\n{delim}\n"
+                f"passed={str(decision.passed).lower()}\n"
+            )
     if gh_summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(gh_summary, "a", encoding="utf-8") as fh:
             fh.write(_gate_summary(cert, decision.message))
@@ -471,21 +547,33 @@ def gate(
 
 def _gate_summary(cert: dict, message: str) -> str:
     base = cert.get("base_model") or {}
+    cid = _md_cell((cert.get("contract") or {}).get("id", "unknown"))
+    base_name = _md_cell(base.get("name", ""))
     lines = [
-        f"## Cali Migration Certificate (`{(cert.get('contract') or {}).get('id', 'unknown')}`)",
-        f"- **Result:** {message}",
-        f"- **Base:** `{base.get('name', '')}` (`${base.get('usd_per_1k_tasks', 0.0):.3f}/1k tasks`)",
-        f"- **Certificate SHA-256:** `{cert.get('certificate_sha256', '')}`",
+        f"## Cali Migration Certificate (`{cid}`)",
+        f"- **Result:** {_md_cell(message)}",
+        f"- **Base:** `{base_name}` (`${float(base.get('usd_per_1k_tasks', 0.0)):.3f}/1k tasks`)",
+        f"- **Certificate SHA-256:** `{_md_cell(cert.get('certificate_sha256', ''))}`",
         "",
-        "| Candidate | Verdict | Bugs | Valid Cases | API Errors | 95% UCB | $/1k | p95 (ms) | Cov% | Notes |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
+        (
+            "| Candidate | Verdict | Bugs | Valid Cases | API Errors "
+            "| Conf 95% UCB | Stage-1 95% UCB | $/1k | p95 (ms) | Cov% | Notes |"
+        ),
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for c in cert.get("candidates") or []:
+        conf_ucb = (
+            f"{float(c['confirmed_regression_ucb95']) * 100:.1f}%"
+            if c.get("confirmed_regression_ucb95") is not None
+            else "-"
+        )
+        notes = _md_cell("; ".join(str(r) for r in (c.get("verdict_reasons") or [])))
         lines.append(
-            f"| `{c['candidate_name']}` | **{c['verdict']}** | {c['confirmed_regression_count']} "
-            f"| {c.get('valid_cases', '?')} | {c['api_errors']} | {c['regression_rate_ucb95'] * 100:.1f}% "
-            f"| ${c['usd_per_1k_tasks']:.3f} | {c['p95_latency_ms']:.0f} | {c['coverage_pct']:.1f}% "
-            f"| {'; '.join(c.get('verdict_reasons') or [])} |"
+            f"| `{_md_cell(c['candidate_name'])}` | **{_md_cell(c['verdict'])}** | {c['confirmed_regression_count']} "
+            f"| {c.get('valid_cases', '?')} | {c['api_errors']} | {conf_ucb} "
+            f"| {float(c['regression_rate_ucb95']) * 100:.1f}% "
+            f"| ${float(c['usd_per_1k_tasks']):.3f} | {float(c['p95_latency_ms']):.0f} "
+            f"| {float(c['coverage_pct']):.1f}% | {notes} |"
         )
     return "\n".join(lines) + "\n"
 
@@ -536,10 +624,13 @@ def calibrate(
     cand: str = typer.Option("gpt-6-luna", help="Candidate model spec (`model` or `model@effort`)."),
     decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
     max_usd: float = typer.Option(0.60, help="Hard USD spend cap for calibration run."),
+    price: list[str] | None = typer.Option(None, help="Repeat MODEL=INPUT,OUTPUT in USD per million tokens."),
     out: Path = typer.Option(Path("runs/calibrate_dev"), help="Output directory for JSON/MD report."),
     seed: int = typer.Option(42, help="Random seed."),
 ) -> None:
     """Evaluate every seed in a benchmark split on (M_A, M_B) to audit difficulty & baseline pass rate."""
+    base = base.strip()
+    cand = cand.strip()
     contracts = load_benchmark_contracts(benchmarks)
     cmap = {c.id: c for c in contracts}
 
@@ -566,6 +657,8 @@ def calibrate(
         cand_backend = _build_live_backend(cand, url_override=base_url)
     else:
         raise typer.BadParameter("mode must be 'synthetic', 'live', or 'openai'")
+
+    _apply_pricing_overrides([(base, base_backend), (cand, cand_backend)], price)
 
     report = run_calibration(
         contracts=contracts,
@@ -624,6 +717,7 @@ def run_study(
     decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
     budget_tokens: int = typer.Option(50_000, help="Matched total token budget per contract per method."),
     max_usd: float = typer.Option(0.35, help="Hard USD cap per contract per method."),
+    price: list[str] | None = typer.Option(None, help="Repeat MODEL=INPUT,OUTPUT in USD per million tokens."),
     confirm_k: int = typer.Option(10, help="Fresh Stage-2 paired replicates per deduped candidate."),
     ddmin: bool = typer.Option(False, help="Enable RQ4 ddmin minimization telemetry on confirmed bugs."),
     resume: bool = typer.Option(False, help="Resume from checkpoint.json in --out if present."),
@@ -631,10 +725,16 @@ def run_study(
     seed: int = typer.Option(42, help="Random seed."),
 ) -> None:
     """Run RQ1 multi-baseline matched-budget evaluation and generate Markdown + LaTeX tables."""
+    base = base.strip()
+    cand = cand.strip()
+    gen_model = gen_model.strip()
+    hybrid_gen_model = hybrid_gen_model.strip()
     contracts = verify_benchmark_manifest(benchmarks)
     cmap = {c.id: c for c in contracts}
     method_tuple = tuple(m.strip() for m in methods.split(",") if m.strip())
 
+    og = gen_model or base
+    hg = hybrid_gen_model or cand
     if mode == "synthetic":
         base_backend = SyntheticQuantBackend(
             f"{base} [synthetic]",
@@ -661,8 +761,6 @@ def run_study(
         oneshot_gen = base_backend
         hybrid_gen = cand_backend
     elif mode in ("openai", "live"):
-        og = gen_model or base
-        hg = hybrid_gen_model or cand
         base_backend = _build_live_backend(base, default_provider=provider, url_override=base_url)
         cand_backend = _build_live_backend(
             cand, default_provider=provider, url_override=cand_url or base_url
@@ -675,6 +773,11 @@ def run_study(
         )
     else:
         raise typer.BadParameter("mode must be 'synthetic', 'live', or 'openai'")
+
+    _apply_pricing_overrides(
+        [(base, base_backend), (cand, cand_backend), (og, oneshot_gen), (hg, hybrid_gen)],
+        price,
+    )
 
     report = run_multi_baseline_study(
         contracts=contracts,
@@ -734,11 +837,13 @@ def null_fdr(
     decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
     budget_tokens: int = typer.Option(35_000, help="Token budget per contract."),
     max_usd: float = typer.Option(0.20, help="Hard USD cap per contract."),
+    price: list[str] | None = typer.Option(None, help="Repeat MODEL=INPUT,OUTPUT in USD per million tokens."),
     confirm_k: int = typer.Option(10, help="Fresh Stage-2 replicates per deduped candidate."),
     out: Path = typer.Option(Path("runs/rq2_null_fdr"), help="Output directory for RQ2 report."),
     seed: int = typer.Option(77, help="Random seed."),
 ) -> None:
     """Run RQ2 real-world null-FDR calibration (M_A == M_B) measuring FDR <= 0.05 & K=50 savings."""
+    model = model.strip()
     contracts = verify_benchmark_manifest(benchmarks)
     cmap = {c.id: c for c in contracts}
 
@@ -760,6 +865,8 @@ def null_fdr(
         mb = _build_live_backend(model, url_override=base_url)
     else:
         raise typer.BadParameter("mode must be 'synthetic', 'live', or 'openai'")
+
+    _apply_pricing_overrides([(model, ma), (model, mb)], price)
 
     report = run_null_fdr_study(
         contracts=contracts,
@@ -912,7 +1019,8 @@ def demo(
     table.add_column("Candidate")
     table.add_column("Verdict")
     table.add_column("Bugs", justify="right")
-    table.add_column("95% UCB", justify="right")
+    table.add_column("Conf 95% UCB", justify="right")
+    table.add_column("Stage-1 95% UCB", justify="right")
     table.add_column("$/1k Tasks", justify="right")
     table.add_column("Pareto", justify="center")
     for c in cert["candidates"]:
@@ -920,6 +1028,7 @@ def demo(
             c["candidate_name"],
             c["verdict"],
             str(c["confirmed_regression_count"]),
+            f"{c['confirmed_regression_ucb95'] * 100:.1f}%",
             f"{c['regression_rate_ucb95'] * 100:.1f}%",
             f"${c['usd_per_1k_tasks']:.3f}",
             "★" if c["pareto_optimal"] else "-",
@@ -1088,13 +1197,18 @@ def killtest(
     decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
     budget_tokens: int = typer.Option(60_000, help="Matched total token budget per contract."),
     max_usd: float = typer.Option(0.40, help="Hard USD circuit breaker per contract."),
+    price: list[str] | None = typer.Option(None, help="Repeat MODEL=INPUT,OUTPUT in USD per million tokens."),
     confirm_k: int = typer.Option(10, help="Fresh Stage-2 replicates per deduped candidate."),
     out: Path = typer.Option(Path("runs/killtest"), help="Output directory for JSON/MD report."),
     seed: int = typer.Option(42, help="Random seed."),
 ) -> None:
     """Run the matched-budget head-to-head benchmark: Cali vs. One-Shot-LLM-Generator."""
+    base_model = base_model.strip()
+    cand_model = cand_model.strip()
+    gen_model = gen_model.strip()
     contracts = verify_benchmark_manifest(benchmarks)
     contract_map = {c.id: c for c in contracts}
+    resolved_gen_spec = gen_model or base_model
 
     if mode == "synthetic":
         base_backend = SyntheticQuantBackend(
@@ -1120,7 +1234,6 @@ def killtest(
         gen_backend = base_backend
         hybrid_gen = cand_backend
     elif mode in ("openai", "live"):
-        resolved_gen_spec = gen_model or base_model
         base_backend = _build_live_backend(base_model, default_provider="openai", url_override=base_url)
         cand_backend = _build_live_backend(
             cand_model, default_provider="openai", url_override=cand_url or base_url
@@ -1139,6 +1252,16 @@ def killtest(
         )
     else:
         raise typer.BadParameter("mode must be 'synthetic', 'live', or 'openai'")
+
+    _apply_pricing_overrides(
+        [
+            (base_model, base_backend),
+            (cand_model, cand_backend),
+            (resolved_gen_spec, gen_backend),
+            (cand_model, hybrid_gen),
+        ],
+        price,
+    )
 
     report = run_killtest(
         contracts=contracts,

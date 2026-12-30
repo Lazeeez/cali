@@ -40,13 +40,55 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
   useEffect(() => {
     let active = true;
     setVerification(null);
-    verifyCertificateSha256(source).then((res) => {
-      if (active) setVerification(res);
-    });
+    verifyCertificateSha256(source)
+      .then((res) => {
+        if (active) setVerification(res);
+      })
+      .catch((err) => {
+        if (active) {
+          setVerification({
+            status: "error",
+            signed: false,
+            message: `Could not verify SHA-256: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
+      });
     return () => {
       active = false;
     };
   }, [source]);
+
+  const isValidCertificateShape = (data: unknown): data is CaliDiffCertificate => {
+    if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+    const obj = data as Record<string, unknown>;
+    if (typeof obj.schema_version !== "string") return false;
+    const contract = obj.contract as Record<string, unknown> | undefined;
+    const baseModel = obj.base_model as Record<string, unknown> | undefined;
+    if (!contract || typeof contract !== "object" || typeof contract.id !== "string") return false;
+    if (
+      !baseModel ||
+      typeof baseModel !== "object" ||
+      typeof baseModel.name !== "string" ||
+      typeof baseModel.usd_per_1k_tasks !== "number"
+    ) {
+      return false;
+    }
+    if (!Array.isArray(obj.candidates)) return false;
+    return obj.candidates.every((c) => {
+      if (!c || typeof c !== "object" || Array.isArray(c)) return false;
+      const cand = c as Record<string, unknown>;
+      return (
+        typeof cand.candidate_name === "string" &&
+        typeof cand.usd_per_1k_tasks === "number" &&
+        typeof cand.p95_latency_ms === "number" &&
+        typeof cand.coverage_pct === "number" &&
+        typeof cand.regression_rate_ucb95 === "number" &&
+        typeof cand.e_process_max === "number" &&
+        typeof cand.usd_spend === "number" &&
+        Array.isArray(cand.counterexamples)
+      );
+    });
+  };
 
   const loadFile = (file: File) => {
     setUploadError(null);
@@ -54,9 +96,9 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
     reader.onload = () => {
       try {
         const text = String(reader.result);
-        const parsed = JSON.parse(text) as CaliDiffCertificate;
-        if (!parsed.schema_version || !parsed.contract || !Array.isArray(parsed.candidates)) {
-          setUploadError("Invalid file: expected a `calidiff/v1` certificate JSON.");
+        const parsed: unknown = JSON.parse(text);
+        if (!isValidCertificateShape(parsed)) {
+          setUploadError("Invalid file: expected a complete `calidiff/v1` certificate JSON.");
           return;
         }
         setCert(parsed);
@@ -111,6 +153,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) loadFile(f);
+                e.target.value = "";
               }}
             />
           </label>
@@ -160,10 +203,12 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
         <>
           <div className="cali-card flex flex-wrap items-center justify-between gap-4 p-5">
             <div className="flex items-start gap-3">
-              {verification && verification.status !== "intact" ? (
-                <ShieldX className="mt-0.5 h-5 w-5 text-rose-600 dark:text-rose-400" />
-              ) : (
+              {!verification ? (
+                <AlertCircle className="mt-0.5 h-5 w-5 text-zinc-400 dark:text-zinc-500" />
+              ) : verification.status === "intact" ? (
                 <ShieldCheck className="mt-0.5 h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <ShieldX className="mt-0.5 h-5 w-5 text-rose-600 dark:text-rose-400" />
               )}
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -172,9 +217,11 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
                   </span>
                   <span
                     className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                      verification && verification.status !== "intact"
-                        ? "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"
-                        : "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+                      !verification
+                        ? "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+                        : verification.status === "intact"
+                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+                        : "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"
                     }`}
                   >
                     {!verification
@@ -183,6 +230,8 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
                       ? "Hash matches"
                       : verification.status === "mismatch"
                       ? "Hash mismatch"
+                      : verification.status === "error"
+                      ? "Verification error"
                       : "No hash"}
                   </span>
                 </div>
@@ -235,7 +284,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
                       <th className="pb-2.5 pr-2">Candidate</th>
                       <th className="pb-2.5 pr-2">Verdict</th>
                       <th className="pb-2.5 pr-2 text-right">Bugs</th>
-                      <th className="pb-2.5 pr-2 text-right">95% UCB</th>
+                      <th className="pb-2.5 pr-2 text-right">Stage-1 95% UCB</th>
                       <th className="pb-2.5 pr-2 text-right">$/1k</th>
                       <th className="pb-2.5 text-right">p95</th>
                     </tr>
@@ -290,11 +339,19 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
               </div>
 
               {activeCandidate && (
-                <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50 p-3 font-mono text-[11px] dark:border-zinc-800 dark:bg-obsidian">
+                <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50 p-3 font-mono text-[11px] sm:grid-cols-4 dark:border-zinc-800 dark:bg-obsidian">
                   <div>
                     <div className="text-zinc-500">Coverage</div>
                     <div className="text-sm font-bold text-blue-600 dark:text-blue-400">
                       {activeCandidate.coverage_pct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-zinc-500">Confirmed 95% UCB</div>
+                    <div className="text-sm font-bold text-zinc-950 dark:text-zinc-100">
+                      {activeCandidate.confirmed_regression_ucb95 !== undefined
+                        ? `${(activeCandidate.confirmed_regression_ucb95 * 100).toFixed(1)}%`
+                        : "—"}
                     </div>
                   </div>
                   <div>
@@ -330,8 +387,12 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
                 <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 text-sm text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/15 dark:text-emerald-200">
                   <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                   No regressions confirmed across {activeCandidate.stage1_cases_run} Stage-1 probes (
-                  {activeCandidate.coverage_pct.toFixed(1)}% behavioral coverage; 95% Clopper-Pearson UCB ={" "}
-                  {(activeCandidate.regression_rate_ucb95 * 100).toFixed(1)}%).
+                  {activeCandidate.coverage_pct.toFixed(1)}% behavioral coverage; Stage-1 95% Clopper-Pearson UCB ={" "}
+                  {(activeCandidate.regression_rate_ucb95 * 100).toFixed(1)}%
+                  {activeCandidate.confirmed_regression_ucb95 !== undefined
+                    ? `, Confirmed 95% UCB = ${(activeCandidate.confirmed_regression_ucb95 * 100).toFixed(1)}%`
+                    : ""}
+                  ).
                 </div>
               ) : (
                 activeCandidate.counterexamples.map((bug) => (

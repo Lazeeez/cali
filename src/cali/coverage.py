@@ -32,7 +32,7 @@ class CoverageTracker:
     def __post_init__(self) -> None:
         # 1. Confusion-pair tool boundaries (Axis A — prose/semantic)
         for t1, t2 in extract_confusion_pairs(self.contract.tools, top_k=4):
-            cid = f"confusion_pair::{t1}__{t2}"
+            cid = f"confusion_pair::{t1}|{t2}"
             self.cells[cid] = CoverageCellStats(cell_id=cid, surface="prose")
 
         # 2. Auto-mode tool omission & policy-pressure boundaries (Axis A)

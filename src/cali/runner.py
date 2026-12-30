@@ -5,13 +5,17 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import random
 import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Protocol
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from typing import Any, Protocol, Self
+from urllib.parse import urlparse
 
 import httpx
 
@@ -103,6 +107,7 @@ class AdapterCapabilities:
     supports_cache_nonce: bool = True
     cost_per_1m_in: float = 0.0
     cost_per_1m_out: float = 0.0
+    pricing_known: bool = True
 
 
 # Multi-provider endpoint & API-key environment variable registry (18 providers)
@@ -258,11 +263,33 @@ MODEL_RATE_CARD_USD: dict[str, tuple[float, float]] = {
 }
 
 
+def _parse_retry_after(header_val: str | None, *, cap_s: float = 30.0) -> float:
+    """Parse numeric or HTTP-date Retry-After header, clamped to [0, cap_s]."""
+    if not header_val:
+        return 0.0
+    raw = header_val.strip()
+    if not raw:
+        return 0.0
+    try:
+        secs = float(raw)
+        if math.isfinite(secs):
+            return min(cap_s, max(0.0, secs))
+        return 0.0
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        delta = (dt - datetime.now(UTC)).total_seconds()
+        return min(cap_s, max(0.0, delta))
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+
+
 def lookup_model_pricing(model: str) -> tuple[float, float]:
     """Return (cost_per_1m_in, cost_per_1m_out) for known commercial models, else (0.0, 0.0)."""
-    norm = model.lower().strip()
-    if "/" in norm:
-        norm = norm.split("/", 1)[1]
+    norm = model.lower().strip().rsplit("/", 1)[-1]
     norm_hyphen = norm.replace(".", "-")
     for prefix in sorted(MODEL_RATE_CARD_USD.keys(), key=len, reverse=True):
         if norm.startswith(prefix) or norm_hyphen.startswith(prefix):
@@ -361,11 +388,12 @@ def capabilities_for_endpoint(
             ":11434",
         )
     )
-    norm = model.lower().split("/", 1)[-1]
+    norm = model.lower().strip().rsplit("/", 1)[-1]
     is_reasoning_gen = norm.startswith(("gpt-5", "gpt-6", "gpt-7", "o1", "o3", "o4"))
-    is_local_host = any(h in low_url for h in ("127.0.0.1", "localhost", "[::1]"))
+    is_local_host = urlparse(base_url).hostname in {"127.0.0.1", "localhost", "::1"}
 
     in_rate, out_rate = (0.0, 0.0) if is_local_host else lookup_model_pricing(model)
+    priced = is_local_host or (in_rate, out_rate) != (0.0, 0.0)
     if cost_in_override is not None:
         in_rate = cost_in_override
     if cost_out_override is not None:
@@ -382,6 +410,7 @@ def capabilities_for_endpoint(
         supports_cache_nonce=True,
         cost_per_1m_in=in_rate,
         cost_per_1m_out=out_rate,
+        pricing_known=priced or (cost_in_override is not None and cost_out_override is not None),
     )
 
 
@@ -394,8 +423,35 @@ def normalize_openai_strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
     out = copy.deepcopy(schema)
     if isinstance(out.get("pattern"), str) and _has_lookaround_regex(out["pattern"]):
         out.pop("pattern", None)
-    if out.get("type") != "object":
+
+    if isinstance(out.get("items"), dict):
+        out["items"] = normalize_openai_strict_schema(out["items"])
+    elif isinstance(out.get("items"), list):
+        out["items"] = [
+            normalize_openai_strict_schema(x) if isinstance(x, dict) else x for x in out["items"]
+        ]
+
+    for branch_key in ("anyOf", "oneOf", "allOf"):
+        if isinstance(out.get(branch_key), list):
+            out[branch_key] = [
+                normalize_openai_strict_schema(x) if isinstance(x, dict) else x
+                for x in out[branch_key]
+            ]
+
+    for defs_key in ("$defs", "definitions"):
+        if isinstance(out.get(defs_key), dict):
+            out[defs_key] = {
+                dk: (normalize_openai_strict_schema(dv) if isinstance(dv, dict) else dv)
+                for dk, dv in out[defs_key].items()
+            }
+
+    is_object = out.get("type") == "object" or (
+        isinstance(out.get("type"), list) and "object" in out["type"]
+    )
+    if not is_object:
         return out
+
+    out["additionalProperties"] = False
     props = out.get("properties")
     if not isinstance(props, dict):
         return out
@@ -419,7 +475,6 @@ def normalize_openai_strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
 
     out["properties"] = new_props
     out["required"] = list(new_props.keys())
-    out["additionalProperties"] = False
     return out
 
 
@@ -573,12 +628,21 @@ class OpenAICompatBackend:
         eff = capabilities.effort_override if capabilities else None
         self.name = f"{model}@{eff}" if eff else model
         self.api_key = api_key
-        self.capabilities = capabilities or AdapterCapabilities()
+        self.capabilities = capabilities or capabilities_for_endpoint(self.base_url, model)
         self._client = httpx.Client(
             base_url=self.base_url,
             headers={"Authorization": f"Bearer {self.api_key}"},
             timeout=timeout_s,
         )
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
 
     def _build_system_text(self, test_input: TestInput, system_prompt: str) -> str:
         sys_text = system_prompt
@@ -746,7 +810,7 @@ class OpenAICompatBackend:
                 if resp.status_code in (429, 500, 502, 503, 504) and attempt < max_retries:
                     if resp.status_code == 429 and is_fatal_quota_error(resp.text):
                         return None, latency_ms, f"HTTP 429: {resp.text.strip()[:800]}"
-                    retry_after = float(resp.headers.get("retry-after", 0) or 0)
+                    retry_after = _parse_retry_after(resp.headers.get("retry-after"))
                     time.sleep(max(retry_after, min(8.0, 1.5 * (2**attempt))))
                     continue
                 if resp.status_code >= 400:
@@ -824,18 +888,14 @@ class AnthropicBackend:
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
-        self.name = model
         self.api_key = api_key
-        in_rate, out_rate = lookup_model_pricing(model)
-        self.capabilities = capabilities or AdapterCapabilities(
+        self.capabilities = capabilities or capabilities_for_endpoint(
+            self.base_url,
+            model,
             supports_fsm_strict=False,
-            strict_schema_normalize=False,
-            use_responses_api=False,
-            supports_temperature=True,
-            supports_effort=False,
-            cost_per_1m_in=in_rate,
-            cost_per_1m_out=out_rate,
         )
+        eff = self.capabilities.effort_override
+        self.name = f"{model}@{eff}" if eff else model
         self._client = httpx.Client(
             base_url=self.base_url,
             headers={
@@ -845,6 +905,15 @@ class AnthropicBackend:
             },
             timeout=timeout_s,
         )
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
 
     def _build_system_text(self, test_input: TestInput, system_prompt: str) -> str:
         sys_text = system_prompt
@@ -976,7 +1045,7 @@ class AnthropicBackend:
                             error=f"HTTP 429: {resp.text.strip()[:800]}",
                             latency_ms=latency_ms,
                         )
-                    retry_after = float(resp.headers.get("retry-after", 0) or 0)
+                    retry_after = _parse_retry_after(resp.headers.get("retry-after"))
                     time.sleep(max(retry_after, min(8.0, 1.5 * (2**attempt))))
                     continue
                 if resp.status_code >= 400:
@@ -1014,7 +1083,11 @@ class AnthropicBackend:
             }
             for t in test_input.tools
         ]
-        choice_map = {"auto": {"type": "auto"}, "required": {"type": "any"}}
+        choice_map = {
+            "auto": {"type": "auto"},
+            "required": {"type": "any"},
+            "none": {"type": "none"},
+        }
         payload: dict[str, Any] = {
             "model": self.model,
             "system": self._build_system_text(test_input, system_prompt),
@@ -1087,7 +1160,7 @@ class SyntheticQuantBackend:
             cost_per_1m_in=profile.cost_per_1m_in,
             cost_per_1m_out=profile.cost_per_1m_out,
         )
-        self._rng = random.Random(rng_seed)
+        self._rng_seed = rng_seed
         self._call_counter = 0
 
     def _valid_args_for(self, test_input: TestInput, contract: Contract) -> tuple[str, dict[str, Any]]:
@@ -1183,7 +1256,11 @@ class SyntheticQuantBackend:
         reasoning_toks = int(140 * self.profile.verbosity_multiplier)
         lat = self.profile.base_latency_ms
 
-        h = hashlib.sha256(f"{self.name}:{test_input.case_id}:{self._call_counter}:{seed}".encode()).digest()
+        # Seeded trials must not depend on how many other candidates have been evaluated.
+        trial = self._call_counter if seed is None else seed
+        h = hashlib.sha256(
+            f"{self.name}:{self._rng_seed}:{test_input.case_id}:{test_input.cache_mode}:{trial}".encode()
+        ).digest()
         r = random.Random(int.from_bytes(h[:8], "big"))
 
         if (
@@ -1408,8 +1485,10 @@ def invoke_pair_billed(
     temperature: float = 0.2,
     seed: int = 42,
     run_warm_setup: bool = True,
-) -> tuple[ModelResponse, ModelResponse, bool]:
-    """Execute paired (M_A, M_B) calls with warm-cache control and strict token/USD billing."""
+) -> tuple[ModelResponse, ModelResponse, bool] | None:
+    """Return None if the budget runs out before the measured pair starts."""
+    if ledger.exhausted():
+        return None
     cold_ok = False
     if test_input.cache_mode == "warm" and run_warm_setup:
         cold_in = copy.deepcopy(test_input)
@@ -1441,6 +1520,8 @@ def invoke_pair_billed(
                 cost_per_1m_out=cand_backend.capabilities.cost_per_1m_out,
             )
 
+    if ledger.exhausted():
+        return None
     ra, rb = _invoke_both(
         test_input, contract.system_prompt, base_backend, cand_backend, temperature=temperature, seed=seed
     )

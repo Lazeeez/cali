@@ -11,6 +11,7 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -21,7 +22,14 @@ from cali.cli import app
 from cali.contract import load_contract
 from cali.exporters import export_certificate
 from cali.killtest import verify_benchmark_manifest
-from cali.runner import SyntheticProfile, SyntheticQuantBackend
+from cali.oracle import ModelResponse
+from cali.runner import (
+    SyntheticProfile,
+    SyntheticQuantBackend,
+    TokenLedger,
+    capabilities_for_endpoint,
+    invoke_pair_billed,
+)
 from cali.sweep import (
     _canonical_bytes,
     gate_certificate,
@@ -66,6 +74,48 @@ def _sweep(*candidates, **kwargs):
     return run_sweep(
         contract=load_contract(CONTRACT), base_backend=_backend("base"), candidate_backends=list(candidates), **kwargs
     )
+
+
+@pytest.mark.parametrize(("budget", "calls"), [(0, 0), (20, 2), (30, 3)])
+def test_exhausted_setup_stops_before_measured_pair(monkeypatch, budget, calls) -> None:
+    backend = _backend("model")
+    monkeypatch.setattr(backend, "invoke", lambda *a, **kw: ModelResponse(prompt_tokens=10))
+    monkeypatch.setattr("cali.runner.check_contract_compliance", lambda *a: [])
+    ledger = TokenLedger(max_tokens=budget)
+    result = invoke_pair_billed(
+        SimpleNamespace(cache_mode="warm"), load_contract(CONTRACT), backend, backend, ledger, bucket="discovery"
+    )
+    assert result is None
+    assert ledger.calls == calls
+
+
+def test_unpriced_remote_requires_explicit_rates(tmp_path, monkeypatch) -> None:
+    backend = _backend("custom")
+    backend.capabilities = capabilities_for_endpoint("https://api.openai.com/v1", "custom")
+    assert capabilities_for_endpoint("http://127.0.0.1:8000", "custom").pricing_known
+    with pytest.raises(ValueError, match="Missing model pricing"):
+        _sweep(backend)
+    monkeypatch.setattr("cali.cli._build_live_backend", lambda *a, **kw: backend)
+    args = [
+        "sweep", "--contract", str(CONTRACT), "--mode", "live", "--base", "custom", "--cands", "custom",
+        "--gen-model", "none", "--budget-tokens", "0", "--out", str(tmp_path / "out.json"),
+    ]
+    for bad in ([], ["--price", "custom=nan,1"], ["--price", "custom=1,-2"], ["--price", "typo=1,2"]):
+        assert runner.invoke(app, args + bad).exit_code == 2
+    assert runner.invoke(app, args + ["--price", "custom=1,2"]).exit_code == 0
+    assert backend.capabilities.pricing_known and backend.capabilities.cost_per_1m_out == 2
+
+
+def test_synthetic_sweep_does_not_depend_on_candidate_position(tmp_path) -> None:
+    def reports(order):
+        out = tmp_path / "sweep.json"
+        result = runner.invoke(
+            app, ["sweep", "--contract", str(CONTRACT), "--cands", order, "--out", str(out), "--no-ddmin"]
+        )
+        assert result.exit_code == 0, result.output
+        return {c["candidate_name"]: c for c in json.loads(out.read_text(encoding="utf-8"))["candidates"]}
+
+    assert reports("alpha,beta") == reports("beta,alpha")
 
 
 def test_candidate_whose_calls_all_fail_is_inconclusive_and_fails_the_gate() -> None:
@@ -168,9 +218,12 @@ def test_cli_keygen_sweep_verify_and_gate(tmp_path: Path, monkeypatch: pytest.Mo
     gh_out, gh_summary = tmp_path / "out.txt", tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_OUTPUT", str(gh_out))
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(gh_summary))
-    res = runner.invoke(app, ["gate", str(out)])
+    res = runner.invoke(app, ["gate", str(out), "--pubkey", str(pub)])
     assert res.exit_code == 0, res.output
-    assert "recommended=safe-model [synthetic]" in gh_out.read_text(encoding="utf-8")
+    gh_out_txt = gh_out.read_text(encoding="utf-8")
+    assert "recommended<<CALI_EOF_" in gh_out_txt
+    assert "\nsafe-model [synthetic]\n" in gh_out_txt
+    assert "passed=true\n" in gh_out_txt
     assert "SAFE_RECOMMENDED" in gh_summary.read_text(encoding="utf-8")
 
     empty = tmp_path / "empty.calidiff.json"
