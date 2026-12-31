@@ -48,6 +48,7 @@ export function parseLossless(text: string): LosslessNode {
       if (accept("}")) return out;
       do {
         const key = string();
+        if (out.has(key)) throw new SyntaxError(`Duplicate JSON key at position ${pos}.`);
         if (!accept(":")) fail();
         out.set(key, value());
       } while (accept(","));

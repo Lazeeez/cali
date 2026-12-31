@@ -7,6 +7,7 @@ import { suggestedModelsForProvider } from "../data/modelsCatalog.ts";
 import type { CaliDiffCertificate } from "../types";
 import { exportCertToPromptfoo, exportCertToPytest, verifyCertificateSha256 } from "./cryptoAndExport.ts";
 import { canonicalStringify, parseLossless, type LosslessNode } from "./losslessJson.ts";
+import { readCertificate } from "./readCertificate.ts";
 
 const raw = readFileSync(new URL("../data/observatoryData.json", import.meta.url), "utf-8");
 const root = parseLossless(raw) as Map<string, LosslessNode>;
@@ -36,7 +37,38 @@ test("an edited certificate with whole-number floats is reported as a mismatch",
   assert.equal((await verifyCertificateSha256("{}")).status, "missing");
 });
 
-test("lossless parser accepts the JSON that JSON.parse accepts and rejects the rest", () => {
+test("Studio accepts existing CLI samples without losing the original number tokens", async () => {
+  for (const [index, sample] of samples.entries()) {
+    const { cert, source } = readCertificate(canonicalStringify(sample));
+    assert.deepEqual(cert, certs[index]);
+    assert.equal((await verifyCertificateSha256(source)).status, "intact");
+  }
+});
+
+test("Studio explains invalid nested fields before opening a certificate", () => {
+  const cert = certs.find(c => c.candidates.some(item => item.counterexamples.length));
+  assert.ok(cert);
+  const candidate = cert.candidates.find(item => item.counterexamples.length)!;
+  const bug = candidate.counterexamples[0];
+  const upload = (change: object) => readCertificate(JSON.stringify({
+    ...cert, candidates: [{ ...candidate, confirmed_regression_count: 1, counterexamples: [{ ...bug, ...change }] }],
+  }));
+  assert.throws(() => upload({ messages: [null] }), /candidates\[0\]\.counterexamples\[0\]\.messages\[0\]/);
+  assert.throws(() => upload({ response_b: { latency_ms: "slow" } }), /response_b\.latency_ms/);
+  assert.throws(() => upload({ ddmin: {} }), /ddmin\.reduction_pct/);
+  assert.throws(() => upload({ shrink: { enabled: true } }), /shrink\.reduction_pct/);
+  assert.throws(() => readCertificate(JSON.stringify({
+    ...cert, candidates: [{ ...candidate, counterexamples: [] }],
+  })), /confirmed_regression_count/);
+  assert.throws(() => upload({ bh_q_value: null }), /bh_q_value/);
+  assert.throws(() => upload({ forbidden_tools: "bad" }), /forbidden_tools/);
+  assert.throws(() => readCertificate(JSON.stringify({ ...cert, candidates: [candidate, candidate] })), /unique/);
+  const original = canonicalStringify(samples[0]);
+  assert.throws(() => readCertificate('{"candidates": [], ' + original.slice(1)), /Duplicate JSON key/);
+  assert.throws(() => readCertificate(original.replace(/"coverage_pct": [\d.]+/, '"coverage_pct": 1e999')), /finite/);
+});
+
+test("lossless parser handles standard tokens and rejects invalid syntax", () => {
   for (const text of ['{"a": [1.0, -2e-07, "x\\n\\u00e9 }"], "b": {}}', "[]", " null "]) {
     assert.deepEqual(JSON.parse(canonicalStringify(parseLossless(text))), JSON.parse(text));
   }

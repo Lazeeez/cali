@@ -11,6 +11,7 @@ import {
 import type { CaliDiffCertificate } from "../types";
 import { sampleCertificateSource } from "../data/useObservatoryData";
 import type { LosslessNode } from "../utils/losslessJson";
+import { readCertificate } from "../utils/readCertificate";
 import {
   downloadTextFile,
   exportCertToJsonl,
@@ -59,38 +60,6 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
     };
   }, [source]);
 
-  const isValidCertificateShape = (data: unknown): data is CaliDiffCertificate => {
-    if (!data || typeof data !== "object" || Array.isArray(data)) return false;
-    const obj = data as Record<string, unknown>;
-    if (obj.schema_version !== "calidiff/v1") return false;
-    const contract = obj.contract as Record<string, unknown> | undefined;
-    const baseModel = obj.base_model as Record<string, unknown> | undefined;
-    if (!contract || typeof contract !== "object" || typeof contract.id !== "string") return false;
-    if (
-      !baseModel ||
-      typeof baseModel !== "object" ||
-      typeof baseModel.name !== "string" ||
-      typeof baseModel.usd_per_1k_tasks !== "number"
-    ) {
-      return false;
-    }
-    if (!Array.isArray(obj.candidates)) return false;
-    return obj.candidates.every((c) => {
-      if (!c || typeof c !== "object" || Array.isArray(c)) return false;
-      const cand = c as Record<string, unknown>;
-      return (
-        typeof cand.candidate_name === "string" &&
-        typeof cand.usd_per_1k_tasks === "number" &&
-        typeof cand.p95_latency_ms === "number" &&
-        typeof cand.coverage_pct === "number" &&
-        typeof cand.regression_rate_ucb95 === "number" &&
-        typeof cand.e_process_max === "number" &&
-        typeof cand.usd_spend === "number" &&
-        Array.isArray(cand.counterexamples)
-      );
-    });
-  };
-
   const loadFile = async (file: File) => {
     const request = ++selection.current;
     setUploadError(null);
@@ -98,17 +67,14 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
       const text = await file.text();
       // A newer upload or sample selection wins even if this read finishes last.
       if (selection.current !== request) return;
-      const parsed: unknown = JSON.parse(text);
-      if (!isValidCertificateShape(parsed)) {
-        setUploadError("Invalid file: expected a complete `calidiff/v1` certificate JSON.");
-        return;
-      }
+      const { cert: parsed, source: original } = readCertificate(text);
       setCert(parsed);
-      setSource(text);
+      setSource(original);
       setSelectedCand(parsed.candidates[0]?.candidate_name || null);
     } catch (e) {
       if (selection.current === request) {
-        setUploadError(`Failed to read certificate: ${e instanceof Error ? e.message : String(e)}`);
+        const reason = e instanceof Error ? e.message : String(e);
+        setUploadError(`Invalid file: ${reason} The selection is unchanged.`);
       }
     }
   };
@@ -160,7 +126,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
             />
           </label>
           {uploadError && (
-            <div className="mt-2.5 inline-flex items-center gap-1.5 text-xs text-rose-600 dark:text-rose-400">
+            <div role="alert" className="mt-2.5 inline-flex items-center gap-1.5 text-xs text-rose-600 dark:text-rose-400">
               <AlertCircle className="h-3.5 w-3.5" /> {uploadError}
             </div>
           )}
@@ -352,7 +318,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
                   <div>
                     <div className="text-zinc-500">Confirmed 95% UCB</div>
                     <div className="text-sm font-bold text-zinc-950 dark:text-zinc-100">
-                      {activeCandidate.confirmed_regression_ucb95 !== undefined
+                      {activeCandidate.confirmed_regression_ucb95 != null
                         ? `${(activeCandidate.confirmed_regression_ucb95 * 100).toFixed(1)}%`
                         : "—"}
                     </div>
@@ -392,7 +358,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertific
                   No regressions confirmed across {activeCandidate.stage1_cases_run} Stage-1 probes (
                   {activeCandidate.coverage_pct.toFixed(1)}% behavioral coverage; Stage-1 95% Clopper-Pearson UCB ={" "}
                   {(activeCandidate.regression_rate_ucb95 * 100).toFixed(1)}%
-                  {activeCandidate.confirmed_regression_ucb95 !== undefined
+                  {activeCandidate.confirmed_regression_ucb95 != null
                     ? `, Confirmed 95% UCB = ${(activeCandidate.confirmed_regression_ucb95 * 100).toFixed(1)}%`
                     : ""}
                   ).

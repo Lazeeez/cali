@@ -80,6 +80,7 @@ export interface CounterexampleRecord {
   messages: ChatMessage[];
   response_a: CompactModelResponse;
   response_b: CompactModelResponse;
+  shrink?: (DdminInfo & { enabled: boolean }) | null;
   ddmin?: DdminInfo | null;
 }
 

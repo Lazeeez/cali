@@ -17,6 +17,8 @@ const SURFACE_BADGE: Record<string, string> = {
 export const DiffInspector: React.FC<DiffInspectorProps> = ({ bug }) => {
   const [copiedTrace, setCopiedTrace] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+  // Current CLI certificates use shrink. Earlier Studio exports used ddmin.
+  const reduction = bug.shrink ? (bug.shrink.enabled ? bug.shrink : null) : bug.ddmin;
 
   useEffect(() => {
     return () => {
@@ -68,10 +70,10 @@ export const DiffInspector: React.FC<DiffInspectorProps> = ({ bug }) => {
                 <Lock className="h-3 w-3" /> warm-cache
               </span>
             )}
-            {bug.ddmin && (
+            {reduction && (
               <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[11px] text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
                 <Scissors className="h-3 w-3" />
-                ddmin -{bug.ddmin.reduction_pct.toFixed(0)}% ({bug.ddmin.reconfirmed ? "reconfirmed" : "rollback"})
+                ddmin -{reduction.reduction_pct.toFixed(0)}% ({reduction.reconfirmed ? "reconfirmed" : "rollback"})
               </span>
             )}
           </div>

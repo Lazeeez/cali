@@ -35,6 +35,18 @@ try {
   await upload("future.json", { ...certificate, schema_version: "calidiff/v999" });
   await page.getByText("Invalid file:", { exact: false }).waitFor();
 
+  // A changed report must show its actual CLI reduction and lose the intact badge.
+  const changed = structuredClone(certificate);
+  const withCases = changed.candidates.find(c => c.counterexamples.length);
+  changed.candidates = [withCases];
+  withCases.counterexamples[0].shrink = {
+    enabled: true, original_chars: 100, shrunk_chars: 63, reduction_pct: 37,
+    reconfirmed: true, prefix_locked: false,
+  };
+  await upload("changed.json", changed);
+  await page.getByText("ddmin -37% (reconfirmed)", { exact: true }).first().waitFor();
+  await page.getByText("The contents do not match", { exact: false }).waitFor();
+
   // Hold an older invalid read until the newer, valid certificate is on screen.
   await page.evaluate(() => {
     const read = File.prototype.text;
@@ -50,11 +62,23 @@ try {
   await page.getByText("Hash matches", { exact: true }).waitFor();
   await page.evaluate(() => window.finishRead());
 
+  // A malformed trace must leave the previous, verified report usable for export.
+  const invalid = structuredClone(certificate);
+  const index = invalid.candidates.findIndex(c => c.counterexamples.length);
+  invalid.candidates[index].counterexamples[0].messages = [null];
+  await upload("broken-trace.json", invalid);
+  const field = `candidates[${index}].counterexamples[0].messages[0]`;
+  await page.getByRole("alert").filter({ hasText: field }).waitFor();
+  await page.getByText("Hash matches", { exact: true }).waitFor();
+
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "JSONL", exact: true }).click();
   const file = await download;
   const lines = (await readFile(await file.path(), "utf8")).trim().split("\n");
   assert.deepEqual(lines.map(line => JSON.parse(line)), expected);
+  await input.setInputFiles(path);
+  await page.getByRole("alert").waitFor({ state: "hidden" });
+  await page.getByText("Hash matches", { exact: true }).waitFor();
   assert.equal(await page.getByText("Invalid file:", { exact: false }).count(), 0);
   assert.deepEqual(errors, []);
   console.log("Cali Studio round trip passed for", expected.length, "counterexamples");

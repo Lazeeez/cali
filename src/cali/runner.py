@@ -611,6 +611,14 @@ def _parse_tool_calls(raw_calls: list[dict[str, Any]] | None) -> list[ToolCall]:
     return parsed
 
 
+def _provider_json(response: httpx.Response) -> dict[str, Any]:
+    """A completed generation may already be billed. Never retry a decode failure."""
+    data = response.json()
+    if not isinstance(data, dict):
+        raise ValueError("Expected a JSON object")
+    return data
+
+
 class OpenAICompatBackend:
     """Thin OpenAI-compatible HTTP client for OpenAI, vLLM, SGLang, llama.cpp, and OpenRouter."""
 
@@ -816,7 +824,10 @@ class OpenAICompatBackend:
                 if resp.status_code >= 400:
                     body = resp.text.strip()[:800]
                     return None, latency_ms, f"HTTP {resp.status_code}: {body}"
-                return resp.json(), latency_ms, None
+                try:
+                    return _provider_json(resp), latency_ms, None
+                except (ValueError, RecursionError):
+                    return None, latency_ms, "Invalid JSON object in provider response"
             except Exception as exc:  # noqa: BLE001
                 latency_ms = (time.perf_counter() - t0) * 1000.0
                 last_err = str(exc)
@@ -830,7 +841,12 @@ class OpenAICompatBackend:
         data, latency_ms, err = self._post_json_with_retries("/responses", payload)
         if err or data is None:
             return ModelResponse(finish_reason="error", error=err or "Empty response", latency_ms=latency_ms)
-        return parse_responses_api_body(data, default_model=self.model, latency_ms=latency_ms)
+        try:
+            if not isinstance(data.get("output"), list):
+                raise ValueError("Missing output array")
+            return parse_responses_api_body(data, default_model=self.model, latency_ms=latency_ms)
+        except (TypeError, ValueError, AttributeError, KeyError, OverflowError):
+            return ModelResponse(finish_reason="error", error="Invalid Responses API body", latency_ms=latency_ms)
 
     def _post_chat(self, payload: dict[str, Any], *, max_retries: int = 3) -> ModelResponse:
         data, latency_ms, err = self._post_json_with_retries(
@@ -839,6 +855,12 @@ class OpenAICompatBackend:
         if err or data is None:
             return ModelResponse(finish_reason="error", error=err or "Empty response", latency_ms=latency_ms)
 
+        try:
+            return self._parse_chat(data, latency_ms)
+        except (TypeError, ValueError, AttributeError, KeyError, OverflowError):
+            return ModelResponse(finish_reason="error", error="Invalid chat completion body", latency_ms=latency_ms)
+
+    def _parse_chat(self, data: dict[str, Any], latency_ms: float) -> ModelResponse:
         choices = data.get("choices") or []
         if not choices:
             return ModelResponse(
@@ -847,8 +869,10 @@ class OpenAICompatBackend:
                 latency_ms=latency_ms,
             )
 
+        if not isinstance(choices, list) or not isinstance(choices[0].get("message"), dict):
+            raise ValueError("Missing chat message")
         choice = choices[0]
-        msg = choice.get("message") or {}
+        msg = choice["message"]
         usage = data.get("usage") or {}
         comp_details = usage.get("completion_tokens_details") or {}
         reasoning_toks = int(comp_details.get("reasoning_tokens", 0) or 0)
@@ -1054,9 +1078,16 @@ class AnthropicBackend:
                         error=f"HTTP {resp.status_code}: {resp.text.strip()[:800]}",
                         latency_ms=latency_ms,
                     )
-                return self.parse_messages_body(
-                    resp.json(), default_model=self.model, latency_ms=latency_ms
-                )
+                try:
+                    body = _provider_json(resp)
+                    blocks = body.get("content")
+                    if not isinstance(blocks, list) or not all(isinstance(block, dict) for block in blocks):
+                        raise ValueError("Expected content blocks")
+                    return self.parse_messages_body(body, default_model=self.model, latency_ms=latency_ms)
+                except (TypeError, ValueError, AttributeError, KeyError, OverflowError, RecursionError):
+                    return ModelResponse(
+                        finish_reason="error", error="Invalid Messages API body", latency_ms=latency_ms
+                    )
             except Exception as exc:  # noqa: BLE001
                 latency_ms = (time.perf_counter() - t0) * 1000.0
                 last_err = str(exc)
