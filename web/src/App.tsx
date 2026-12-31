@@ -128,7 +128,7 @@ export const App: React.FC = () => {
                 <button
                   key={item.id}
                   onClick={() => navigate(item.id)}
-                  className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all duration-150 ${
+                  className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 lg:px-4 ${
                     active
                       ? "bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white"
                       : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"

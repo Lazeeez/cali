@@ -297,7 +297,7 @@ export const MigrationLeaderboard: React.FC<MigrationLeaderboardProps> = ({
         <div
           role="tablist"
           aria-label="Filter migration regimes"
-          className="flex flex-wrap gap-1 rounded-xl border border-zinc-200 bg-zinc-100/70 p-1 dark:border-zinc-800 dark:bg-obsidian"
+          className="flex flex-wrap gap-1.5 rounded-xl border border-zinc-200 bg-zinc-100/70 p-1.5 dark:border-zinc-800 dark:bg-obsidian"
         >
           {FILTER_PILLS.map((pill) => {
             const active = filter === pill.id;
@@ -307,7 +307,7 @@ export const MigrationLeaderboard: React.FC<MigrationLeaderboardProps> = ({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setFilter(pill.id)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`min-h-[36px] rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                   active
                     ? "bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white"
                     : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
@@ -340,50 +340,50 @@ export const MigrationLeaderboard: React.FC<MigrationLeaderboardProps> = ({
 
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-zinc-200 text-[11px] font-semibold text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+          <thead className="border-b border-zinc-200 text-xs font-semibold text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
             <tr>
-              <th className="pb-3 pr-3">
+              <th className="pb-3.5 pr-4">
                 <button
                   onClick={() => toggleSort("pair")}
-                  className="inline-flex items-center gap-1 hover:text-zinc-950 dark:hover:text-white"
+                  className="inline-flex min-h-[32px] items-center gap-1.5 hover:text-zinc-950 dark:hover:text-white"
                 >
                   Migration Pair {renderSortIcon("pair")}
                 </button>
               </th>
-              <th className="pb-3 pr-3">
+              <th className="pb-3.5 pr-4">
                 <button
                   onClick={() => toggleSort("method")}
-                  className="inline-flex items-center gap-1 hover:text-zinc-950 dark:hover:text-white"
+                  className="inline-flex min-h-[32px] items-center gap-1.5 hover:text-zinc-950 dark:hover:text-white"
                 >
                   Method {renderSortIcon("method")}
                 </button>
               </th>
-              <th className="pb-3 pr-3 text-right">
+              <th className="pb-3.5 pr-4 text-right">
                 <button
                   onClick={() => toggleSort("confirmed")}
-                  className="inline-flex items-center justify-end gap-1 hover:text-zinc-950 dark:hover:text-white"
+                  className="inline-flex min-h-[32px] items-center justify-end gap-1.5 hover:text-zinc-950 dark:hover:text-white"
                 >
                   Confirmed Regressions {renderSortIcon("confirmed")}
                 </button>
               </th>
-              <th className="pb-3 pr-3 text-right">
+              <th className="pb-3.5 pr-4 text-right">
                 <button
                   onClick={() => toggleSort("coverage")}
-                  className="inline-flex items-center justify-end gap-1 hover:text-zinc-950 dark:hover:text-white"
+                  className="inline-flex min-h-[32px] items-center justify-end gap-1.5 hover:text-zinc-950 dark:hover:text-white"
                 >
                   Coverage % {renderSortIcon("coverage")}
                 </button>
               </th>
-              <th className="pb-3 pr-3 text-right">
+              <th className="pb-3.5 pr-4 text-right">
                 <button
                   onClick={() => toggleSort("spend")}
-                  className="inline-flex items-center justify-end gap-1 hover:text-zinc-950 dark:hover:text-white"
+                  className="inline-flex min-h-[32px] items-center justify-end gap-1.5 hover:text-zinc-950 dark:hover:text-white"
                 >
                   Run Spend {renderSortIcon("spend")}
                 </button>
               </th>
-              <th className="pb-3 pr-3">Statistical Status</th>
-              <th className="pb-3 text-right">Studio</th>
+              <th className="pb-3.5 pr-4">Statistical Status</th>
+              <th className="pb-3.5 text-right">Studio</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
@@ -394,17 +394,17 @@ export const MigrationLeaderboard: React.FC<MigrationLeaderboardProps> = ({
                   row.pending ? "bg-indigo-50/20 dark:bg-indigo-950/10" : ""
                 }`}
               >
-                <td className="py-3 pr-3">
+                <td className="py-4 pr-4">
                   <div className="font-mono text-xs font-bold text-zinc-950 dark:text-zinc-100">
                     {row.pair}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <div className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
                     {row.pairSub}
                   </div>
                 </td>
-                <td className="py-3 pr-3">
+                <td className="py-4 pr-4">
                   <span
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-mono text-[11px] font-semibold ${
                       row.isHighlightedMethod
                         ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
                         : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
@@ -415,39 +415,39 @@ export const MigrationLeaderboard: React.FC<MigrationLeaderboardProps> = ({
                     {row.method}
                   </span>
                 </td>
-                <td className="py-3 pr-3 text-right">
+                <td className="py-4 pr-4 text-right">
                   <div className="font-mono text-xs font-bold text-zinc-950 dark:text-white">
                     {row.confirmedLabel}
                   </div>
-                  <div className="mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400">
+                  <div className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
                     {row.confirmedSub}
                   </div>
                 </td>
-                <td className="py-3 pr-3 text-right font-mono font-semibold text-blue-600 dark:text-blue-400">
+                <td className="py-4 pr-4 text-right font-mono font-semibold text-blue-600 dark:text-blue-400">
                   {row.coverageLabel}
                 </td>
-                <td className="py-3 pr-3 text-right">
+                <td className="py-4 pr-4 text-right">
                   <div className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
                     {row.spendLabel}
                   </div>
-                  <div className="mt-0.5 font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
+                  <div className="mt-1 font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
                     {row.spendSub}
                   </div>
                 </td>
-                <td className="py-3 pr-3">
+                <td className="py-4 pr-4">
                   <span
-                    className={`inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    className={`inline-flex items-center rounded-md px-2.5 py-1 font-mono text-[11px] font-semibold ${
                       BADGE_CLASSES[row.statTone]
                     }`}
                   >
                     {row.statLabel}
                   </span>
                 </td>
-                <td className="py-3 text-right">
+                <td className="py-4 text-right">
                   {row.sampleCertIndex !== null && onOpenInStudio ? (
                     <button
                       onClick={() => onOpenInStudio(row.sampleCertIndex!)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-800 shadow-sm transition hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-600 dark:hover:bg-zinc-800"
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 shadow-sm transition hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-600 dark:hover:bg-zinc-800"
                     >
                       View in Studio <ExternalLink className="h-3 w-3" />
                     </button>

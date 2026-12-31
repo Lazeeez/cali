@@ -53,50 +53,50 @@ export const DiffInspector: React.FC<DiffInspectorProps> = ({ bug }) => {
   };
 
   return (
-    <div className="cali-card space-y-5 p-6">
+    <div className="cali-card space-y-6 p-6 sm:p-7">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200/80 pb-4 dark:border-zinc-800/80">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
-              <ShieldAlert className="h-3 w-3" />
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-200/80 pb-5 dark:border-zinc-800/80">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 font-mono text-xs font-bold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
+              <ShieldAlert className="h-3.5 w-3.5" />
               {bug.failure_class}
             </span>
-            <span className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium ${surfaceCls}`}>
+            <span className={`rounded-md border px-2.5 py-1 font-mono text-xs font-medium ${surfaceCls}`}>
               {bug.origin_surface}
             </span>
             {bug.cache_mode === "warm" && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 font-mono text-[11px] text-purple-700 dark:border-purple-500/30 dark:bg-purple-500/15 dark:text-purple-200">
+              <span className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-purple-50 px-2.5 py-1 font-mono text-xs text-purple-700 dark:border-purple-500/30 dark:bg-purple-500/15 dark:text-purple-200">
                 <Lock className="h-3 w-3" /> warm-cache
               </span>
             )}
             {reduction && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[11px] text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-xs text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
                 <Scissors className="h-3 w-3" />
                 ddmin -{reduction.reduction_pct.toFixed(0)}% ({reduction.reconfirmed ? "reconfirmed" : "rollback"})
               </span>
             )}
           </div>
 
-          <h4 className="font-mono text-sm font-bold text-zinc-950 dark:text-zinc-100">
+          <h4 className="font-mono text-sm font-bold text-zinc-950 dark:text-zinc-100 sm:text-base">
             {bug.contract_id ? `${bug.contract_id} / ` : ""}
             {bug.case_id}
           </h4>
-          <p className="text-xs text-zinc-600 dark:text-zinc-400">{bug.detail}</p>
+          <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400 sm:text-sm">{bug.detail}</p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 dark:border-zinc-800 dark:bg-obsidian">
+        <div className="flex flex-wrap gap-2 font-mono text-xs">
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 dark:border-zinc-800 dark:bg-obsidian">
             <span className="text-zinc-500">Runs:</span>{" "}
             <span className="font-bold text-rose-600 dark:text-rose-300">
               {bug.regressions}/{bug.replicates}
             </span>
           </div>
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 dark:border-zinc-800 dark:bg-obsidian">
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 dark:border-zinc-800 dark:bg-obsidian">
             <span className="text-zinc-500">q:</span>{" "}
             <span className="font-bold text-blue-600 dark:text-blue-400">{bug.bh_q_value.toFixed(4)}</span>
           </div>
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 dark:border-zinc-800 dark:bg-obsidian">
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 dark:border-zinc-800 dark:bg-obsidian">
             <span className="text-zinc-500">Mutator:</span>{" "}
             <span className="text-zinc-800 dark:text-zinc-200">{bug.mutator}</span>
           </div>
@@ -105,25 +105,25 @@ export const DiffInspector: React.FC<DiffInspectorProps> = ({ bug }) => {
 
       {/* Reproducible Multi-Turn Trace */}
       <div>
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
             Reproducible Input Trace ({bug.messages.length} turn{bug.messages.length > 1 ? "s" : ""}, max_tokens=
             {bug.max_tokens ?? 1024})
           </span>
           <button
             onClick={copyTrace}
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1 text-xs font-semibold text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
           >
-            {copiedTrace ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+            {copiedTrace ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
             {copiedTrace ? "Copied" : "Copy JSON"}
           </button>
         </div>
 
-        <div className="max-h-60 space-y-2 overflow-y-auto rounded-xl border border-zinc-200/80 bg-zinc-50/80 p-3 dark:border-zinc-800 dark:bg-obsidian">
+        <div className="max-h-72 space-y-3 overflow-y-auto rounded-xl border border-zinc-200/80 bg-zinc-50/80 p-4 dark:border-zinc-800 dark:bg-obsidian">
           {bug.messages.map((m, idx) => (
             <div
               key={idx}
-              className="rounded-lg border border-zinc-200/80 bg-white p-3 text-xs dark:border-zinc-800/80 dark:bg-surface"
+              className="rounded-lg border border-zinc-200/80 bg-white p-3.5 text-xs dark:border-zinc-800/80 dark:bg-surface"
             >
               <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
                 <span

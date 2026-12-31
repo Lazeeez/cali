@@ -525,12 +525,12 @@ export const LiveAuditView: React.FC = () => {
       </div>
 
       {/* Main Workbench Configuration */}
-      <div className="cali-card p-6">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="cali-card p-6 sm:p-8">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <div>
             <label
               htmlFor="live-preset-select"
-              className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300"
+              className="mb-2 block text-xs font-semibold text-zinc-700 dark:text-zinc-300 sm:text-sm"
             >
               1. Workflow Scenario
             </label>
@@ -541,7 +541,7 @@ export const LiveAuditView: React.FC = () => {
                 setPresetId(e.target.value);
                 setResults([]);
               }}
-              className="cali-input py-2.5 font-medium"
+              className="cali-input font-medium"
             >
               {PRESETS.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -554,7 +554,7 @@ export const LiveAuditView: React.FC = () => {
           <div>
             <label
               htmlFor="live-provider-select"
-              className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300"
+              className="mb-2 block text-xs font-semibold text-zinc-700 dark:text-zinc-300 sm:text-sm"
             >
               2. Provider Endpoint
             </label>
@@ -562,7 +562,7 @@ export const LiveAuditView: React.FC = () => {
               id="live-provider-select"
               value={providerId}
               onChange={(e) => handleProviderChange(e.target.value)}
-              className="cali-input py-2.5 font-medium"
+              className="cali-input font-medium"
             >
               {BROWSER_PROVIDER_PRESETS.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -575,7 +575,7 @@ export const LiveAuditView: React.FC = () => {
           <div>
             <label
               htmlFor="live-base-model"
-              className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300"
+              className="mb-2 block text-xs font-semibold text-zinc-700 dark:text-zinc-300 sm:text-sm"
             >
               3. Baseline Model
             </label>
@@ -584,14 +584,14 @@ export const LiveAuditView: React.FC = () => {
               list="live-provider-models"
               value={baseModel}
               onChange={(e) => setBaseModel(e.target.value)}
-              className="cali-input py-2.5 font-mono"
+              className="cali-input font-mono text-xs sm:text-sm"
             />
           </div>
 
           <div>
             <label
               htmlFor="live-cand-model"
-              className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300"
+              className="mb-2 block text-xs font-semibold text-zinc-700 dark:text-zinc-300 sm:text-sm"
             >
               4. Candidate Model
             </label>
@@ -600,7 +600,7 @@ export const LiveAuditView: React.FC = () => {
               list="live-provider-models"
               value={candModel}
               onChange={(e) => setCandModel(e.target.value)}
-              className="cali-input py-2.5 font-mono"
+              className="cali-input font-mono text-xs sm:text-sm"
             />
             <datalist id="live-provider-models">
               {liveModels.map((m) => (
@@ -610,10 +610,10 @@ export const LiveAuditView: React.FC = () => {
           </div>
         </div>
 
-        <div className="mt-4">
+        <div className="mt-6">
           <label
             htmlFor="live-endpoint-url"
-            className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300"
+            className="mb-2 block text-xs font-semibold text-zinc-700 dark:text-zinc-300 sm:text-sm"
           >
             Endpoint Base URL <span className="font-normal text-zinc-400">(editable for custom vLLM/Ollama/proxy hosts)</span>
           </label>
@@ -622,15 +622,15 @@ export const LiveAuditView: React.FC = () => {
             type="url"
             value={endpoint}
             onChange={(e) => setEndpoint(e.target.value)}
-            className="cali-input py-2 font-mono text-xs"
+            className="cali-input font-mono text-xs sm:text-sm"
           />
         </div>
 
-        <div className="mt-5 flex flex-wrap items-end justify-between gap-4 border-t border-zinc-100 pt-5 dark:border-zinc-800/80">
-          <div className="min-w-[260px] flex-1">
+        <div className="mt-6 flex flex-wrap items-end justify-between gap-5 border-t border-zinc-100 pt-6 dark:border-zinc-800/80">
+          <div className="min-w-[240px] flex-1">
             <label
               htmlFor="live-api-key"
-              className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300"
+              className="mb-2 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 sm:text-sm"
             >
               <KeyRound className="h-3.5 w-3.5 text-amber-500" />
               API Key <span className="font-normal text-zinc-400">(optional for Instant Demo or Ollama/vLLM)</span>
@@ -642,16 +642,16 @@ export const LiveAuditView: React.FC = () => {
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder={activeProvider.needsKey ? "sk-... (memory only)" : "Not required for local server"}
-              className="cali-input py-2.5 font-mono"
+              className="cali-input font-mono text-xs sm:text-sm"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               disabled={fetchingModels}
               onClick={fetchLiveModels}
               title="Query live /models endpoint on the selected provider"
-              className="cali-btn-secondary px-3.5 py-2 text-xs"
+              className="cali-btn-secondary px-4 py-2.5 text-xs sm:text-sm"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${fetchingModels ? "animate-spin" : ""}`} /> Fetch Models
             </button>
@@ -659,7 +659,7 @@ export const LiveAuditView: React.FC = () => {
             <button
               disabled={running}
               onClick={runSimulated}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25 sm:text-sm"
             >
               <Sparkles className="h-3.5 w-3.5" /> Instant Demo
             </button>
@@ -667,13 +667,13 @@ export const LiveAuditView: React.FC = () => {
             <button
               disabled={running || (activeProvider.needsKey && !apiKey.trim())}
               onClick={runLiveByok}
-              className="cali-btn-primary px-4 py-2 text-xs"
+              className="cali-btn-primary px-5 py-2.5 text-xs sm:text-sm"
             >
-              <Play className="h-3 w-3 fill-current" /> {running ? "Running..." : "Run Live Test"}
+              <Play className="h-3.5 w-3.5 fill-current" /> {running ? "Running..." : "Run Live Test"}
             </button>
 
             {results.length > 0 && (
-              <button onClick={exportQuickReport} className="cali-btn-secondary px-3.5 py-2 text-xs">
+              <button onClick={exportQuickReport} className="cali-btn-secondary px-4 py-2.5 text-xs sm:text-sm">
                 <Download className="h-3.5 w-3.5" /> Export JSON
               </button>
             )}

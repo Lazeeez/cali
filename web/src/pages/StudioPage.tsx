@@ -37,10 +37,10 @@ export const StudioPage: React.FC<StudioPageProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex flex-wrap gap-1 rounded-xl border border-zinc-200 bg-zinc-100/80 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="inline-flex flex-wrap gap-1.5 rounded-xl border border-zinc-200 bg-zinc-100/80 p-1.5 dark:border-zinc-800 dark:bg-zinc-900">
           <button
             onClick={() => setMode("live")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+            className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
               mode === "live"
                 ? "bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white"
                 : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
@@ -50,7 +50,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
           </button>
           <button
             onClick={() => setMode("certificate")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+            className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
               mode === "certificate"
                 ? "bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white"
                 : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
@@ -60,7 +60,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
           </button>
           <button
             onClick={() => setMode("ci")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+            className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
               mode === "ci"
                 ? "bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white"
                 : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"

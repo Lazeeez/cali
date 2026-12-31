@@ -118,7 +118,7 @@ export const BenchmarksPage: React.FC<BenchmarksPageProps> = ({ onOpenInStudio }
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-1 rounded-xl border border-zinc-200 bg-zinc-100/70 p-1 dark:border-zinc-800 dark:bg-obsidian">
+          <div className="flex flex-wrap gap-1.5 rounded-xl border border-zinc-200 bg-zinc-100/70 p-1.5 dark:border-zinc-800 dark:bg-obsidian">
             {[
               { id: "all", label: "All" },
               { id: "non_prose", label: "Non-Prose" },
@@ -133,7 +133,7 @@ export const BenchmarksPage: React.FC<BenchmarksPageProps> = ({ onOpenInStudio }
                   setSurfaceFilter(f.id);
                   setSelectedBugIdx(0);
                 }}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`min-h-[34px] rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                   surfaceFilter === f.id
                     ? "bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white"
                     : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
@@ -145,15 +145,15 @@ export const BenchmarksPage: React.FC<BenchmarksPageProps> = ({ onOpenInStudio }
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="relative z-0 max-h-[320px] space-y-2 overflow-x-hidden overflow-y-auto pr-1 lg:col-span-4 lg:max-h-[700px]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <div className="relative z-0 max-h-[360px] space-y-3 overflow-x-hidden overflow-y-auto pr-1 lg:col-span-4 lg:max-h-[720px]">
             {filteredBugs.map((b, i) => {
               const selected = selectedBugIdx === i;
               return (
                 <button
                   key={`${b.contract_id}-${b.case_id}-${i}`}
                   onClick={() => setSelectedBugIdx(i)}
-                  className={`w-full rounded-xl border p-3.5 text-left transition ${
+                  className={`w-full rounded-xl border p-4 text-left transition ${
                     selected
                       ? "border-zinc-950 bg-zinc-950 text-white shadow-sm dark:border-white dark:bg-white dark:text-zinc-950"
                       : "border-zinc-200/90 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-surface dark:hover:border-zinc-700"

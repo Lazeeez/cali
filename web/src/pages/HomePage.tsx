@@ -189,12 +189,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-obsidian">
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-200 bg-white p-1 dark:border-zinc-800 dark:bg-obsidian">
                 {SHOWCASE_CATCHES.map((item, idx) => (
                   <button
                     key={item.id}
                     onClick={() => setActiveCatchIdx(idx)}
-                    className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+                    className={`min-h-[34px] rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                       activeCatchIdx === idx
                         ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
                         : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
@@ -272,15 +272,15 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       </section>
 
       {/* 2. Clean 12-Provider Ecosystem Strip */}
-      <section className="space-y-4 text-center">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500">
+      <section className="space-y-5 text-center">
+        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500">
           One unified CLI &amp; Studio across 20 providers &amp; 14 AI labs (aligned with Artificial Analysis)
         </p>
-        <div className="flex flex-wrap items-center justify-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
           {PROVIDERS.map((p) => (
             <span
               key={p}
-              className="rounded-full border border-zinc-200/80 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:border-zinc-300 hover:text-zinc-950 dark:border-zinc-800/80 dark:bg-surface dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
+              className="rounded-full border border-zinc-200/80 bg-white px-4 py-2 text-xs font-medium text-zinc-600 transition hover:border-zinc-300 hover:text-zinc-950 dark:border-zinc-800/80 dark:bg-surface dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
             >
               {p}
             </span>
@@ -299,9 +299,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-12">
           {/* Card 1: Zero False Alarms */}
-          <div className="cali-card flex flex-col justify-between p-6 md:col-span-7">
+          <div className="cali-card flex flex-col justify-between p-7 sm:p-8 md:col-span-7">
             <div className="space-y-2">
               <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
                 <ShieldCheck className="h-4 w-4" />
@@ -331,7 +331,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           </div>
 
           {/* Card 2: 1-Line Capture */}
-          <div className="cali-card flex flex-col justify-between p-6 md:col-span-5">
+          <div className="cali-card flex flex-col justify-between p-7 sm:p-8 md:col-span-5">
             <div className="space-y-2">
               <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
                 <Code2 className="h-4 w-4" />
@@ -349,8 +349,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           </div>
 
           {/* Card 3: 6 Surfaces */}
-          <div className="cali-card flex flex-col justify-between p-6 md:col-span-5">
-            <div className="space-y-2">
+          <div className="cali-card flex flex-col justify-between p-7 sm:p-8 md:col-span-5">
+            <div className="space-y-2.5">
               <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-500/15 dark:text-purple-400">
                 <Layers className="h-4 w-4" />
               </div>
@@ -359,7 +359,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 Probes 6 failure surfaces with zero extra LLM generator cost—catching bugs invisible to standard benchmarks.
               </p>
             </div>
-            <div className="mt-5 flex flex-wrap gap-1.5">
+            <div className="mt-6 flex flex-wrap gap-2">
               {[
                 "Confusing Tool Pairs",
                 "Messy Tool JSON",
@@ -370,7 +370,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               ].map((s) => (
                 <span
                   key={s}
-                  className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-700 dark:border-zinc-800 dark:bg-obsidian dark:text-zinc-300"
+                  className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 font-mono text-xs font-medium text-zinc-700 dark:border-zinc-800 dark:bg-obsidian dark:text-zinc-300"
                 >
                   {s}
                 </span>
@@ -379,7 +379,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           </div>
 
           {/* Card 4: 30-Domain Empirical Scorecard */}
-          <div className="cali-card flex flex-col justify-between p-6 md:col-span-7">
+          <div className="cali-card flex flex-col justify-between p-7 sm:p-8 md:col-span-7">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="space-y-1">
                 <h3 className="text-lg font-bold text-zinc-950 dark:text-white">

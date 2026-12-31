@@ -87,14 +87,14 @@ export const ActionYamlGenerator: React.FC = () => {
   };
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-      <div className="cali-card space-y-4 p-5 lg:col-span-5">
-        <div className="flex items-center gap-2 text-sm font-bold text-zinc-950 dark:text-white">
+    <div className="grid grid-cols-1 gap-7 lg:grid-cols-12">
+      <div className="cali-card space-y-5 p-6 sm:p-7 lg:col-span-5">
+        <div className="flex items-center gap-2.5 text-base font-bold text-zinc-950 dark:text-white">
           <Terminal className="h-4 w-4 text-blue-600 dark:text-blue-400" />
           Configure GitHub Action Gate
         </div>
 
-        <label className="block space-y-1 text-xs">
+        <label className="block space-y-2 text-xs sm:text-sm">
           <span className="font-semibold text-zinc-700 dark:text-zinc-300">Provider Preset</span>
           <select
             value={provider}
@@ -109,60 +109,60 @@ export const ActionYamlGenerator: React.FC = () => {
           </select>
         </label>
 
-        <label className="block space-y-1 text-xs">
+        <label className="block space-y-2 text-xs sm:text-sm">
           <span className="font-semibold text-zinc-700 dark:text-zinc-300">Contract Path</span>
           <input
             type="text"
             value={contract}
             onChange={(e) => setContract(e.target.value)}
-            className="cali-input w-full font-mono"
+            className="cali-input w-full font-mono text-xs sm:text-sm"
           />
         </label>
 
-        <label className="block space-y-1 text-xs">
+        <label className="block space-y-2 text-xs sm:text-sm">
           <span className="font-semibold text-zinc-700 dark:text-zinc-300">Baseline Model</span>
           <input
             type="text"
             value={baseModel}
             onChange={(e) => setBaseModel(e.target.value)}
-            className="cali-input w-full font-mono"
+            className="cali-input w-full font-mono text-xs sm:text-sm"
           />
         </label>
 
-        <label className="block space-y-1 text-xs">
+        <label className="block space-y-2 text-xs sm:text-sm">
           <span className="font-semibold text-zinc-700 dark:text-zinc-300">Candidate Models (comma-separated)</span>
           <input
             type="text"
             value={candidates}
             onChange={(e) => setCandidates(e.target.value)}
-            className="cali-input w-full font-mono"
+            className="cali-input w-full font-mono text-xs sm:text-sm"
           />
         </label>
 
-        <div className="space-y-2 pt-1 text-xs text-zinc-700 dark:text-zinc-300">
-          <label className="flex cursor-pointer items-center gap-2">
+        <div className="space-y-3 pt-1 text-xs text-zinc-700 dark:text-zinc-300 sm:text-sm">
+          <label className="flex cursor-pointer items-center gap-2.5 py-0.5">
             <input
               type="checkbox"
               checked={postComment}
               onChange={(e) => setPostComment(e.target.checked)}
-              className="rounded border-zinc-300"
+              className="h-4 w-4 rounded border-zinc-300"
             />
             Post sticky migration scorecard comment on PRs
           </label>
-          <label className="flex cursor-pointer items-center gap-2">
+          <label className="flex cursor-pointer items-center gap-2.5 py-0.5">
             <input
               type="checkbox"
               checked={signCert}
               onChange={(e) => setSignCert(e.target.checked)}
-              className="rounded border-zinc-300"
+              className="h-4 w-4 rounded border-zinc-300"
             />
-            Sign `.calidiff.json` with Ed25519 (`cali keygen`)
+            Sign <code className="font-mono text-xs">.calidiff.json</code> with Ed25519 (<code className="font-mono text-xs">cali keygen</code>)
           </label>
         </div>
 
-        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-3 text-[11px] text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200">
-          <div className="flex items-center gap-1.5 font-semibold">
-            <ShieldCheck className="h-3.5 w-3.5" /> Signed certificates verify offline
+        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-4 text-xs leading-relaxed text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200">
+          <div className="mb-1 flex items-center gap-1.5 font-semibold">
+            <ShieldCheck className="h-4 w-4" /> Signed certificates verify offline
           </div>
           Drop the uploaded artifact into Cali Studio or run{" "}
           <code className="font-mono">cali verify --pubkey cali.pub</code>.
@@ -170,20 +170,20 @@ export const ActionYamlGenerator: React.FC = () => {
       </div>
 
       <div className="cali-card flex flex-col overflow-hidden lg:col-span-7">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
-          <span className="font-mono text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
+          <span className="font-mono text-xs font-semibold text-zinc-700 dark:text-zinc-300 sm:text-sm">
             .github/workflows/cali-migration-gate.yml
           </span>
           <button
             type="button"
             onClick={copyYaml}
-            className="cali-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+            className="cali-btn-secondary px-4 py-2 text-xs sm:text-sm"
           >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
             {copied ? "Copied YAML" : "Copy Workflow YAML"}
           </button>
         </div>
-        <pre className="flex-1 overflow-x-auto bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-100">
+        <pre className="flex-1 overflow-x-auto bg-zinc-950 p-5 font-mono text-xs leading-relaxed text-zinc-100 sm:p-6 sm:text-[13px]">
           <code>{yaml}</code>
         </pre>
       </div>
