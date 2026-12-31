@@ -370,6 +370,9 @@ def sweep(
         help="Cheap LLM for Tier-2 hybrid scenario synthesis (defaults to 'gpt-6-luna' on OpenAI, 'none' otherwise).",
     ),
     decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
+    scheduler: str = typer.Option(
+        "adaptive", help="Coverage scheduler: 'adaptive' (hazard-gated two-phase bandit) or 'ucb1'."
+    ),
     budget_tokens: int = typer.Option(120_000, help="Total token budget per candidate (--max-usd still applies)."),
     max_usd: float = typer.Option(0.50, help="Stop after reported spending reaches this amount per candidate."),
     price: list[str] | None = typer.Option(None, help="Repeat MODEL=INPUT,OUTPUT in USD per million tokens."),
@@ -388,6 +391,9 @@ def sweep(
 ) -> None:
     """Run a multi-candidate Cost-Risk-Latency Pareto sweep and emit a hash-sealed `.calidiff.json` certificate."""
     loaded = load_contract(contract)
+    scheduler = scheduler.strip().lower()
+    if scheduler not in ("adaptive", "ucb1"):
+        raise typer.BadParameter("scheduler must be 'adaptive' or 'ucb1'")
     base = base.strip()
     gen_model = gen_model.strip()
     cand_specs = [c.strip() for c in cands.split(",") if c.strip()]
@@ -460,6 +466,7 @@ def sweep(
         candidate_backends=cand_backends,
         generator_backend=gen_backend,
         decoding_mode=decoding_mode,
+        scheduler=scheduler,
         budget_tokens_per_candidate=budget_tokens,
         max_usd_per_candidate=max_usd,
         confirm_k=confirm_k,
@@ -712,7 +719,7 @@ def run_study(
     hybrid_gen_model: str = typer.Option("", help="Cheap LLM for Cali-Hybrid (defaults to cand)."),
     methods: str = typer.Option(
         ",".join(BASELINE_NAMES),
-        help="Comma-separated methods from Static-Eval,Random-Schema,One-Shot-LLM,Cali-ProseOnly,Cali.",
+        help="Comma-separated methods from Static-Eval,Random-Schema,One-Shot-LLM,Cali-ProseOnly,Cali,Cali-Adaptive.",
     ),
     decoding_mode: str = typer.Option("fsm_constrained", help="unconstrained | fsm_constrained"),
     budget_tokens: int = typer.Option(50_000, help="Matched total token budget per contract per method."),

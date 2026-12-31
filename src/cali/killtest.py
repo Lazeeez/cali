@@ -128,6 +128,7 @@ def _run_shared_discovery_and_confirm(
     coverage_guided: bool,
     hybrid_queue: list[TestInput] | None = None,
     surface_prior: dict[str, tuple[int, int]] | None = None,
+    scheduler: str = "ucb1",
     decoding_mode: str,
     confirm_k: int = 12,
     pilot_k: int = 4,
@@ -135,7 +136,11 @@ def _run_shared_discovery_and_confirm(
     rng_seed: int = 42,
 ) -> MethodContractResult:
     rng = random.Random(rng_seed)
-    tracker = CoverageTracker(contract=contract, surface_prior=dict(surface_prior or {}))
+    tracker = CoverageTracker(
+        contract=contract,
+        surface_prior=dict(surface_prior or {}),
+        scheduler=scheduler,
+    )
     eproc = ContractEProcess(tau=0.02, alpha=0.05)
 
     stage1_cases_run = 0

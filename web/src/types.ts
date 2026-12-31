@@ -220,6 +220,10 @@ export interface NullFdrReport {
   est_fixed_k50_confirm_tokens: number;
   confirm_savings_vs_k50_pct: number;
   total_usd: number;
+  per_contract?: Array<{
+    contract_id?: string;
+    coverage_pct?: number;
+  }>;
 }
 
 export interface MigBenchContractMeta {

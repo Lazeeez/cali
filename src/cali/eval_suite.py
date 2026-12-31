@@ -476,6 +476,7 @@ def run_multi_baseline_study(
     """Run all selected baselines under exact matched token/USD budgets with incremental checkpointing."""
     completed: dict[tuple[str, str], MethodContractResult] = {}
     surface_prior: dict[str, tuple[int, int]] = {}
+    adaptive_surface_prior: dict[str, tuple[int, int]] = {}
     if checkpoint_path is not None and resume:
         completed, surface_prior = _load_checkpoint(checkpoint_path)
         if verbose and completed:
@@ -593,6 +594,31 @@ def run_multi_baseline_study(
                     coverage_guided=True,
                     hybrid_queue=cold_start_q,
                     surface_prior=surface_prior,
+                    scheduler="ucb1",
+                    decoding_mode=decoding_mode,
+                    confirm_k=confirm_k,
+                    pilot_k=pilot_k,
+                    rng_seed=seed,
+                )
+            elif method == "Cali-Adaptive":
+                cold_start_q = (
+                    synthesize_hybrid_scenarios(
+                        contract, hybrid_gen_backend, ledger, n_cases=8, decoding_mode=decoding_mode
+                    )
+                    if (not contract.seeds and mode != "synthetic")
+                    else None
+                )
+                res = _run_shared_discovery_and_confirm(
+                    method_name=method,
+                    contract=contract,
+                    base_backend=base_backend,
+                    cand_backend=cand_backend,
+                    ledger=ledger,
+                    candidate_stream=None,
+                    coverage_guided=True,
+                    hybrid_queue=cold_start_q,
+                    surface_prior=adaptive_surface_prior,
+                    scheduler="adaptive",
                     decoding_mode=decoding_mode,
                     confirm_k=confirm_k,
                     pilot_k=pilot_k,
@@ -651,7 +677,11 @@ def run_multi_baseline_study(
         m: [completed[(c.id, m)] for c in finished_contracts] for m in methods
     }
 
-    ref_name = "Cali" if "Cali" in per_method else methods[-1]
+    ref_name = (
+        "Cali"
+        if "Cali" in per_method
+        else ("Cali-Adaptive" if "Cali-Adaptive" in per_method else methods[-1])
+    )
     rq4_summary: RQ4ShrinkSummary | None = None
     if enable_rq4_ddmin and not halted_for_quota and finished_contracts:
         rq4_summary = _run_rq4_ddmin_on_results(

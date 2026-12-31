@@ -55,6 +55,10 @@ export const App: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
   const [route, setRoute] = useState<RouteId>(() => pathToRoute(window.location.pathname));
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [studioLaunch, setStudioLaunch] = useState<{
+    mode: "live" | "certificate";
+    sampleIndex: number;
+  }>({ mode: "live", sampleIndex: 0 });
 
   useEffect(() => {
     const onPop = () => setRoute(pathToRoute(window.location.pathname));
@@ -63,9 +67,23 @@ export const App: React.FC = () => {
   }, []);
 
   const navigate = (target: RouteId) => {
+    if (target === "studio") {
+      setStudioLaunch({ mode: "live", sampleIndex: 0 });
+    }
     setRoute(target);
     setMobileOpen(false);
     const nextPath = routeToFullPath(target);
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, "", nextPath);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const openSampleInStudio = (sampleIndex: number) => {
+    setStudioLaunch({ mode: "certificate", sampleIndex });
+    setRoute("studio");
+    setMobileOpen(false);
+    const nextPath = routeToFullPath("studio");
     if (window.location.pathname !== nextPath) {
       window.history.pushState({}, "", nextPath);
     }
@@ -204,8 +222,13 @@ export const App: React.FC = () => {
         >
           {route === "home" && <HomePage onNavigate={navigate} />}
           {route === "how-it-works" && <HowItWorksPage onNavigate={navigate} />}
-          {route === "examples" && <BenchmarksPage />}
-          {route === "studio" && <StudioPage />}
+          {route === "examples" && <BenchmarksPage onOpenInStudio={openSampleInStudio} />}
+          {route === "studio" && (
+            <StudioPage
+              initialMode={studioLaunch.mode}
+              initialSampleIndex={studioLaunch.sampleIndex}
+            />
+          )}
           {route === "research" && <ResearchPage />}
         </Suspense>
       </main>

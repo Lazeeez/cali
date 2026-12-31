@@ -83,6 +83,7 @@ class CandidateSweepResult:
     verdict: str = VERDICT_INCONCLUSIVE
     verdict_reasons: list[str] = field(default_factory=list)
     counterexamples: list[dict[str, Any]] = field(default_factory=list)
+    pruned_surfaces: list[str] = field(default_factory=list)
 
 
 def _insufficient_evidence(c: CandidateSweepResult, *, min_valid_cases: int, min_coverage_pct: float) -> list[str]:
@@ -207,6 +208,7 @@ def run_sweep(
     candidate_backends: list[ModelBackend],
     generator_backend: ModelBackend | None = None,
     decoding_mode: str = "fsm_constrained",
+    scheduler: str = "adaptive",
     budget_tokens_per_candidate: int = 50_000,
     max_usd_per_candidate: float = 0.50,
     confirm_k: int = 10,
@@ -255,7 +257,7 @@ def run_sweep(
             ledger.generator_tokens = shared_gen_ledger.generator_tokens // len(candidate_backends)
             ledger.usd_spend += shared_gen_ledger.usd_spend / len(candidate_backends)
 
-        tracker = CoverageTracker(contract=contract)
+        tracker = CoverageTracker(contract=contract, scheduler=scheduler)
         eproc = ContractEProcess(tau=0.02, alpha=0.05)
 
         cand_latencies: list[float] = []
@@ -491,6 +493,7 @@ def run_sweep(
         valid_cases = informative_cases
         usd_1k = (float(np.mean(cand_costs_per_call)) * 1000.0) if cand_costs_per_call else 0.0
 
+        tracker_summary = tracker.summary()
         cand_reports.append(
             CandidateSweepResult(
                 candidate_name=cand_backend.name,
@@ -506,7 +509,7 @@ def run_sweep(
                 p95_latency_ms=round(p95, 1),
                 stage1_cases_run=stage1_cases_run,
                 stage1_hits=stage1_hits,
-                coverage_pct=float(tracker.summary()["coverage_pct"]),
+                coverage_pct=float(tracker_summary["coverage_pct"]),
                 api_errors=api_errors,
                 confirmed_regression_count=len(confirmed_entries),
                 confirmed_by_class=by_class,
@@ -522,6 +525,7 @@ def run_sweep(
                 confirmation_errors=confirmation_errors,
                 unresolved_suspects=len(unresolved),
                 unconfirmed_suspects=suspects,
+                pruned_surfaces=list(tracker_summary["pruned_surfaces"]),
             )
         )
 
@@ -532,6 +536,7 @@ def run_sweep(
         "created_at_utc": datetime.now(UTC).isoformat(),
         "decoding_mode": decoding_mode,
         "procedure": {
+            "scheduler": scheduler,
             "confirm_k": confirm_k,
             "confirm_max_k": max(confirm_k, confirm_max_k),
             "pilot_k": pilot_k,

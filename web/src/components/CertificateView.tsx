@@ -25,14 +25,26 @@ import { ParetoChart } from "./ParetoChart";
 
 interface CertificateViewProps {
   sampleCertificates: CaliDiffCertificate[];
+  initialSampleIndex?: number;
 }
 
-export const CertificateView: React.FC<CertificateViewProps> = ({ sampleCertificates }) => {
-  const [cert, setCert] = useState<CaliDiffCertificate | null>(sampleCertificates[0] || null);
+export const CertificateView: React.FC<CertificateViewProps> = ({
+  sampleCertificates,
+  initialSampleIndex = 0,
+}) => {
+  const safeInitial =
+    initialSampleIndex >= 0 && initialSampleIndex < sampleCertificates.length
+      ? initialSampleIndex
+      : 0;
+  const [cert, setCert] = useState<CaliDiffCertificate | null>(
+    sampleCertificates[safeInitial] || null
+  );
   // Original text (or lossless parse) of the shown certificate: the hash covers exact number formatting.
-  const [source, setSource] = useState<string | LosslessNode>(() => sampleCertificateSource(0));
+  const [source, setSource] = useState<string | LosslessNode>(() =>
+    sampleCertificateSource(safeInitial)
+  );
   const [selectedCand, setSelectedCand] = useState<string | null>(
-    sampleCertificates[0]?.candidates[0]?.candidate_name || null
+    sampleCertificates[safeInitial]?.candidates[0]?.candidate_name || null
   );
   const [verification, setVerification] = useState<VerificationOutcome | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);

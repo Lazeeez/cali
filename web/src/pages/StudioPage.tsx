@@ -1,12 +1,24 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { FileCheck2, Play } from "lucide-react";
 import { useObservatoryData } from "../data/useObservatoryData";
 import { CertificateView } from "../components/CertificateView";
 import { LiveAuditView } from "../components/LiveAuditView";
 
-export const StudioPage: React.FC = () => {
+interface StudioPageProps {
+  initialMode?: "live" | "certificate";
+  initialSampleIndex?: number;
+}
+
+export const StudioPage: React.FC<StudioPageProps> = ({
+  initialMode = "live",
+  initialSampleIndex = 0,
+}) => {
   const data = useObservatoryData();
-  const [mode, setMode] = useState<"live" | "certificate">("live");
+  const [mode, setMode] = useState<"live" | "certificate">(initialMode);
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode, initialSampleIndex]);
 
   return (
     <div className="space-y-8 pb-12">
@@ -51,7 +63,11 @@ export const StudioPage: React.FC = () => {
       {mode === "live" ? (
         <LiveAuditView />
       ) : data ? (
-        <CertificateView sampleCertificates={data.sample_certificates} />
+        <CertificateView
+          key={`sample-${initialSampleIndex}`}
+          sampleCertificates={data.sample_certificates}
+          initialSampleIndex={initialSampleIndex}
+        />
       ) : (
         <div className="flex h-64 flex-col items-center justify-center gap-3">
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-900 dark:border-zinc-700 dark:border-t-white" />

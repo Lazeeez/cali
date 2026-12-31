@@ -85,8 +85,19 @@ try {
   await page.getByRole("alert").waitFor({ state: "hidden" });
   await page.getByText("Hash matches", { exact: true }).waitFor();
   assert.equal(await page.getByText("Invalid file:", { exact: false }).count(), 0);
+
+  // Verify the Model Migration Leaderboard on /examples/ (filtering + View in Studio jump)
+  const exResp = await page.goto(origin + server.config.base + "examples/");
+  assert.equal(exResp.status(), 200);
+  await page.getByText("Model Migration Leaderboard", { exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Open-Weight Quantization (Ready)" }).click();
+  await page.getByText("Qwen3-32B BF16 → AWQ-INT4 + FP8 KV", { exact: false }).first().waitFor();
+  await page.getByRole("tab", { name: "Same-Gen Distillation" }).click();
+  await page.getByRole("button", { name: "View in Studio" }).first().click();
+  await page.getByText("Hash matches", { exact: true }).waitFor();
+
   assert.deepEqual(errors, []);
-  console.log("Cali Studio round trip passed for", expected.length, "counterexamples");
+  console.log("Cali Studio round trip & leaderboard check passed for", expected.length, "counterexamples");
 } finally {
   await browser?.close();
   await server.close();

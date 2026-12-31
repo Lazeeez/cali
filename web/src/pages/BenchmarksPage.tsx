@@ -2,6 +2,11 @@ import React, { useMemo, useState } from "react";
 import { Database, GitCompare, Layers, Search, ShieldCheck } from "lucide-react";
 import { useObservatoryData } from "../data/useObservatoryData";
 import { DiffInspector } from "../components/DiffInspector";
+import { MigrationLeaderboard } from "../components/MigrationLeaderboard";
+
+interface BenchmarksPageProps {
+  onOpenInStudio?: (sampleIndex: number) => void;
+}
 
 function humanizeContract(id?: string): string {
   if (!id) return "Agent Workflow";
@@ -20,7 +25,7 @@ function humanizeSurface(s: string): string {
   return "User Prompt";
 }
 
-export const BenchmarksPage: React.FC = () => {
+export const BenchmarksPage: React.FC<BenchmarksPageProps> = ({ onOpenInStudio }) => {
   const data = useObservatoryData();
   const [surfaceFilter, setSurfaceFilter] = useState<string>("all");
   const [selectedBugIdx, setSelectedBugIdx] = useState(0);
@@ -94,6 +99,9 @@ export const BenchmarksPage: React.FC = () => {
           ))}
         </div>
       </section>
+
+      {/* Filterable & Sortable Model Migration Leaderboard */}
+      <MigrationLeaderboard data={data} onOpenInStudio={onOpenInStudio} />
 
       {/* Master-Detail Live Bug Explorer */}
       <section className="space-y-4">
