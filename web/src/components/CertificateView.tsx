@@ -47,6 +47,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({
     sampleCertificates[safeInitial]?.candidates[0]?.candidate_name || null
   );
   const [verification, setVerification] = useState<VerificationOutcome | null>(null);
+  const [trustedPubPem, setTrustedPubPem] = useState<string>("");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const selection = useRef(0);
@@ -54,7 +55,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({
   useEffect(() => {
     let active = true;
     setVerification(null);
-    verifyCertificateSha256(source)
+    verifyCertificateSha256(source, trustedPubPem)
       .then((res) => {
         if (active) setVerification(res);
       })
@@ -70,7 +71,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({
     return () => {
       active = false;
     };
-  }, [source]);
+  }, [source, trustedPubPem]);
 
   const loadFile = async (file: File) => {
     const request = ++selection.current;
@@ -207,8 +208,12 @@ export const CertificateView: React.FC<CertificateViewProps> = ({
                   >
                     {!verification
                       ? "Checking..."
+                      : verification.status === "intact" && verification.signatureStatus === "verified"
+                      ? "SHA-256 + Ed25519 verified"
                       : verification.status === "intact"
                       ? "Hash matches"
+                      : verification.status === "mismatch" && verification.signatureStatus === "invalid"
+                      ? "Invalid Ed25519 signature"
                       : verification.status === "mismatch"
                       ? "Hash mismatch"
                       : verification.status === "error"
@@ -221,6 +226,20 @@ export const CertificateView: React.FC<CertificateViewProps> = ({
                 </div>
                 {verification && (
                   <div className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">{verification.message}</div>
+                )}
+                {verification?.signed && (
+                  <details className="mt-2">
+                    <summary className="cursor-pointer font-mono text-[11px] text-blue-600 dark:text-blue-400">
+                      Pin trusted Ed25519 public key (PEM)
+                    </summary>
+                    <textarea
+                      value={trustedPubPem}
+                      onChange={(e) => setTrustedPubPem(e.target.value)}
+                      rows={3}
+                      placeholder="-----BEGIN PUBLIC KEY-----&#10;...&#10;-----END PUBLIC KEY-----"
+                      className="mt-1.5 w-full max-w-md rounded-lg border border-zinc-300 bg-zinc-50 p-2 font-mono text-[11px] text-zinc-900 dark:border-zinc-700 dark:bg-obsidian dark:text-zinc-100"
+                    />
+                  </details>
                 )}
               </div>
             </div>

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -187,4 +188,37 @@ test("cerebras provider suggests Cerebras models rather than falling back to ent
   assert.ok(models.includes("llama-4-maverick"));
   assert.ok(!models.includes("gpt-6.3-astra"));
   assert.ok(!models.includes("claude-opus-5-6"));
+});
+
+test("WebCrypto verifies Ed25519 signed certificates with both embedded key and trusted PEM", async () => {
+  const baseText = canonicalStringify(samples[0]);
+  const canonical = canonicalStringify(samples[0], ["certificate_sha256", "signature"]);
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+  const pubPem = publicKey.export({ format: "pem", type: "spki" }).toString();
+  const rawPub = publicKey.export({ format: "der", type: "spki" }).subarray(-32);
+  const sig = crypto.sign(null, Buffer.from(canonical, "utf-8"), privateKey);
+  const keyId = crypto.createHash("sha256").update(rawPub).digest("hex").slice(0, 16);
+
+  const signedText =
+    baseText.slice(0, -1) +
+    `, "signature": ${JSON.stringify({
+      algorithm: "ed25519",
+      key_id: keyId,
+      public_key_b64: rawPub.toString("base64"),
+      value: sig.toString("base64"),
+    })}}`;
+
+  const embeddedCheck = await verifyCertificateSha256(signedText);
+  assert.equal(embeddedCheck.status, "intact");
+  assert.equal(embeddedCheck.signatureStatus, "verified");
+
+  const pemCheck = await verifyCertificateSha256(signedText, pubPem);
+  assert.equal(pemCheck.status, "intact");
+  assert.equal(pemCheck.signatureStatus, "verified");
+
+  const otherPair = crypto.generateKeyPairSync("ed25519");
+  const wrongPem = otherPair.publicKey.export({ format: "pem", type: "spki" }).toString();
+  const wrongCheck = await verifyCertificateSha256(signedText, wrongPem);
+  assert.equal(wrongCheck.status, "mismatch");
+  assert.equal(wrongCheck.signatureStatus, "invalid");
 });

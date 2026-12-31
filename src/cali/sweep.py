@@ -617,6 +617,7 @@ def sign_certificate(cert: dict[str, Any], private_key_pem: str) -> dict[str, An
     cert["signature"] = {
         "algorithm": "ed25519",
         "key_id": hashlib.sha256(raw_public).hexdigest()[:16],
+        "public_key_b64": base64.b64encode(raw_public).decode("ascii"),
         "value": base64.b64encode(key.sign(_canonical_bytes(cert))).decode("ascii"),
     }
     return cert

@@ -38,7 +38,7 @@ def test_parse_provider_model_spec_handles_all_providers_and_ollama_tags() -> No
 
 
 def test_multiprovider_pricing_and_safe_strict_capabilities() -> None:
-    assert len(PROVIDER_ENDPOINTS) == 18
+    assert len(PROVIDER_ENDPOINTS) == 20
     # Artificial Analysis late-2026 frontier & open-weights rate cards + dot/hyphen normalization
     assert lookup_model_pricing("claude-fable-5-2") == (8.00, 40.00)
     assert lookup_model_pricing("claude-opus-5-6") == (4.00, 20.00)

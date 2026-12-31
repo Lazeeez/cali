@@ -9,31 +9,124 @@ async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
+function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+  const normalized = b64.replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+  const pad = normalized.length % 4 === 0 ? "" : "=".repeat(4 - (normalized.length % 4));
+  const raw = atob(normalized + pad);
+  const out = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function pemToSpkiBytes(pem: string): Uint8Array<ArrayBuffer> {
+  const stripped = pem
+    .replace(/-----BEGIN PUBLIC KEY-----/g, "")
+    .replace(/-----END PUBLIC KEY-----/g, "")
+    .replace(/\s+/g, "");
+  return base64ToBytes(stripped);
+}
+
 export interface VerificationOutcome {
   status: "intact" | "mismatch" | "missing" | "error";
   signed: boolean;
+  signatureStatus?: "none" | "verified" | "invalid" | "unverified" | "unsupported";
+  keyId?: string;
   message: string;
 }
 
-/** Check the embedded SHA-256. Pass the original file text (or its lossless parse), not a `JSON.parse` result. */
-export async function verifyCertificateSha256(source: string | LosslessNode): Promise<VerificationOutcome> {
+/** Check the embedded SHA-256 and optional Ed25519 signature via WebCrypto. */
+export async function verifyCertificateSha256(
+  source: string | LosslessNode,
+  trustedPublicKeyPem?: string
+): Promise<VerificationOutcome> {
   const node = typeof source === "string" ? parseLossless(source) : source;
   const expected = node instanceof Map ? node.get("certificate_sha256") : undefined;
-  const signed = node instanceof Map && node.get("signature") instanceof Map;
+  const sigMap = node instanceof Map && node.get("signature") instanceof Map ? (node.get("signature") as Map<string, LosslessNode>) : null;
+  const signed = sigMap !== null;
+  const keyId = sigMap && typeof sigMap.get("key_id") === "string" ? (sigMap.get("key_id") as string) : undefined;
+
   if (typeof expected !== "string" || expected.length !== 64) {
-    return { status: "missing", signed, message: "This file has no SHA-256, so its contents cannot be checked." };
+    return { status: "missing", signed, signatureStatus: signed ? "unverified" : "none", keyId, message: "This file has no SHA-256, so its contents cannot be checked." };
   }
-  const computed = await sha256Hex(canonicalStringify(node, ["certificate_sha256", "signature"]));
+  const canonical = canonicalStringify(node, ["certificate_sha256", "signature"]);
+  const computed = await sha256Hex(canonical);
   if (computed !== expected) {
-    return { status: "mismatch", signed, message: "The contents do not match the embedded SHA-256." };
+    return { status: "mismatch", signed, signatureStatus: signed ? "invalid" : "none", keyId, message: "The contents do not match the embedded SHA-256." };
   }
-  return {
-    status: "intact",
-    signed,
-    message: signed
-      ? "The contents match the hash. To check who signed it, run `cali verify --pubkey`."
-      : "The contents match the hash. This certificate is not signed, so it does not show who made it.",
-  };
+  if (!sigMap) {
+    return {
+      status: "intact",
+      signed: false,
+      signatureStatus: "none",
+      message: "The contents match the hash. This certificate is not signed, so it does not show who made it.",
+    };
+  }
+
+  const alg = sigMap.get("algorithm");
+  const sigB64 = typeof sigMap.get("value") === "string" ? (sigMap.get("value") as string) : typeof sigMap.get("sig_b64") === "string" ? (sigMap.get("sig_b64") as string) : null;
+  const embeddedPub = typeof sigMap.get("public_key_b64") === "string" ? (sigMap.get("public_key_b64") as string) : null;
+
+  if (alg !== "ed25519" || !sigB64) {
+    return { status: "mismatch", signed: true, signatureStatus: "invalid", keyId, message: "Malformed Ed25519 signature block." };
+  }
+
+  const pem = trustedPublicKeyPem?.trim();
+  if (!pem && !embeddedPub) {
+    return {
+      status: "intact",
+      signed: true,
+      signatureStatus: "unverified",
+      keyId,
+      message: "SHA-256 intact. Paste a trusted Ed25519 public key PEM (or run `cali verify --pubkey`) to verify the signer.",
+    };
+  }
+
+  try {
+    const key = pem
+      ? await crypto.subtle.importKey("spki", pemToSpkiBytes(pem), "Ed25519", false, ["verify"])
+      : await crypto.subtle.importKey("raw", base64ToBytes(embeddedPub!), "Ed25519", false, ["verify"]);
+    const valid = await crypto.subtle.verify(
+      "Ed25519",
+      key,
+      base64ToBytes(sigB64),
+      new TextEncoder().encode(canonical)
+    );
+    if (!valid) {
+      return {
+        status: "mismatch",
+        signed: true,
+        signatureStatus: "invalid",
+        keyId,
+        message: "SHA-256 matches, but the Ed25519 signature is INVALID for this key.",
+      };
+    }
+    return {
+      status: "intact",
+      signed: true,
+      signatureStatus: "verified",
+      keyId,
+      message: pem
+        ? `SHA-256 intact & Ed25519 signature verified against your trusted public key (${keyId ?? "key"}).`
+        : `SHA-256 intact & Ed25519 signature cryptographically valid (key_id=${keyId ?? "embedded"}). Paste your trusted PEM to pin signer identity.`,
+    };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "NotSupportedError") {
+      return {
+        status: "intact",
+        signed: true,
+        signatureStatus: "unsupported",
+        keyId,
+        message: "SHA-256 intact. This browser does not support WebCrypto Ed25519; verify with `cali verify --pubkey`.",
+      };
+    }
+    return {
+      status: "mismatch",
+      signed: true,
+      signatureStatus: "invalid",
+      keyId,
+      message: `Ed25519 verification failed: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
 }
 
 export function collectCertificateCounterexamples(cert: CaliDiffCertificate): Array<{

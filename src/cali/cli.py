@@ -41,7 +41,7 @@ from cali.eval_suite import (
     write_null_fdr_artifacts,
     write_study_artifacts,
 )
-from cali.exporters import export_certificate
+from cali.exporters import export_certificate, render_pr_comment_markdown
 from cali.killtest import run_killtest, verify_benchmark_manifest, write_killtest_artifacts
 from cali.oracle import check_contract_compliance
 from cali.runner import (
@@ -909,6 +909,42 @@ def export(
     """Export `.calidiff.json` counterexamples into CI tests or a standalone HTML report."""
     saved = export_certificate(certificate, format, out)
     console.print(f"[green]Exported ({format}) -> {saved}[/green]")
+
+
+@app.command()
+def sign(
+    certificate: Path = typer.Argument(..., help="Path to `.calidiff.json` migration certificate."),
+    key: Path = typer.Option(..., "--key", "-k", help="Ed25519 private key PEM file (from `cali keygen`)."),
+    out: Path | None = typer.Option(None, "--out", "-o", help="Output path (defaults to signing in place)."),
+) -> None:
+    """Sign an existing `.calidiff.json` certificate with an Ed25519 private key."""
+    cert = json.loads(certificate.read_text(encoding="utf-8"))
+    ok, _, _ = verify_certificate(cert)
+    if not ok:
+        console.print("[bold red]Refusing to sign a tampered or missing-hash certificate.[/bold red]")
+        raise typer.Exit(code=1)
+    sign_certificate(cert, key.read_text(encoding="utf-8"))
+    dest = out or certificate
+    dest.write_text(json.dumps(cert, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    key_id = cert["signature"]["key_id"]
+    console.print(f"[bold green]SIGNED[/bold green] `{dest}` (ed25519 key_id={key_id})")
+
+
+@app.command("pr-comment")
+def pr_comment(
+    certificate: Path = typer.Argument(..., help="Path to `.calidiff.json` migration certificate."),
+    out: Path | None = typer.Option(None, "--out", "-o", help="Optional Markdown file output path."),
+    studio_url: str = typer.Option("https://lazeeez.github.io/cali/", help="Cali Studio URL."),
+) -> None:
+    """Render a sticky GitHub PR scorecard Markdown comment from a `.calidiff.json` certificate."""
+    cert = json.loads(certificate.read_text(encoding="utf-8"))
+    md = render_pr_comment_markdown(cert, studio_url=studio_url)
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(md, encoding="utf-8")
+        console.print(f"[green]Wrote PR comment Markdown -> {out}[/green]")
+    else:
+        print(md, end="")
 
 
 @app.command()

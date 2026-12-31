@@ -361,6 +361,63 @@ SHA-256: {html.escape(sha)} · github.com/Lazeeez/cali</div>
     return out_path
 
 
+def render_pr_comment_markdown(
+    cert: dict[str, Any],
+    *,
+    studio_url: str = "https://lazeeez.github.io/cali/",
+) -> str:
+    """Render a sticky GitHub PR scorecard comment from a `.calidiff.json` certificate."""
+    contract = cert.get("contract") or {}
+    base = cert.get("base_model") or {}
+    cands = cert.get("candidates") or []
+    sha = str(cert.get("certificate_sha256") or "")
+    sig = cert.get("signature")
+    signed_badge = (
+        f"SHA-256 `{sha[:12]}…` · Ed25519 signed (`{sig.get('key_id', 'key')}`)"
+        if isinstance(sig, dict) and sig.get("value")
+        else f"SHA-256 `{sha[:12]}…` (unsigned)"
+    )
+
+    any_safe = any(c.get("verdict") == "SAFE_RECOMMENDED" for c in cands)
+    any_reg = any(c.get("verdict") == "REGRESSIONS_DETECTED" for c in cands)
+    status_line = (
+        "SAFE CANDIDATE FOUND"
+        if any_safe
+        else ("REGRESSIONS DETECTED" if any_reg else "INCONCLUSIVE")
+    )
+
+    lines = [
+        "<!-- cali-migration-gate -->",
+        f"### Cali LLM Migration Gate — `{status_line}`",
+        "",
+        f"- **Contract**: `{contract.get('id', 'unknown')}` ({contract.get('tool_count', 0)} tools)",
+        f"- **Baseline**: `{base.get('name', 'unknown')}` (${float(base.get('usd_per_1k_tasks', 0.0)):.3f} / 1k tasks)",
+        f"- **Integrity**: {signed_badge}",
+        "",
+        "| Candidate | Verdict | Bugs | 95% UCB | Coverage | Cost / 1k | p95 |",
+        "|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for c in cands:
+        verdict = str(c.get("verdict", "INCONCLUSIVE"))
+        bugs = int(c.get("confirmed_regression_count", 0))
+        ucb = float(c.get("confirmed_regression_ucb95", 0.0)) * 100.0
+        cov = float(c.get("coverage_pct", 0.0))
+        cost = float(c.get("usd_per_1k_tasks", 0.0))
+        p95 = round(float(c.get("p95_latency_ms", 0.0)))
+        name = c.get("candidate_name", "")
+        lines.append(
+            f"| `{name}` | `{verdict}` | {bugs} | {ucb:.1f}% | {cov:.1f}% | ${cost:.3f} | {p95} ms |"
+        )
+    lines.extend(
+        [
+            "",
+            f"[Inspect `.calidiff.json` locally in Cali Studio]({studio_url})"
+            " — zero upload, verified in-browser via WebCrypto.",
+        ]
+    )
+    return "\n".join(lines) + "\n"
+
+
 def export_certificate(cert_path: str | Path, fmt: str, out_path: str | Path) -> Path:
     """Dispatch `.calidiff.json` export to pytest, promptfoo, inspect-ai, jsonl, or html."""
     cert = json.loads(Path(cert_path).read_text(encoding="utf-8"))

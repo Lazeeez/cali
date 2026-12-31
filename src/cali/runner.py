@@ -110,7 +110,7 @@ class AdapterCapabilities:
     pricing_known: bool = True
 
 
-# Multi-provider endpoint & API-key environment variable registry (18 providers)
+# Multi-provider endpoint & API-key environment variable registry (20 providers)
 PROVIDER_ENDPOINTS: dict[str, tuple[str, str]] = {
     "openai": ("https://api.openai.com/v1", "OPENAI_API_KEY"),
     "anthropic": ("https://api.anthropic.com/v1", "ANTHROPIC_API_KEY"),
@@ -130,7 +130,33 @@ PROVIDER_ENDPOINTS: dict[str, tuple[str, str]] = {
     "together": ("https://api.together.xyz/v1", "TOGETHER_API_KEY"),
     "vllm": ("http://127.0.0.1:8000/v1", "VLLM_API_KEY"),
     "ollama": ("http://127.0.0.1:11434/v1", "OLLAMA_API_KEY"),
+    "llamacpp": ("http://127.0.0.1:8080/v1", "LLAMACPP_API_KEY"),
+    "sglang": ("http://127.0.0.1:30000/v1", "SGLANG_API_KEY"),
 }
+
+_QUANT_TAG_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("q4_k_m", "q4_k_m"),
+    ("q4_k_s", "q4_k_s"),
+    ("q5_k_m", "q5_k_m"),
+    ("q6_k", "q6_k"),
+    ("q8_0", "q8_0"),
+    ("iq4_xs", "iq4_xs"),
+    ("int4", "int4"),
+    ("int8", "int8"),
+    ("fp8", "fp8"),
+    ("awq", "awq"),
+    ("gptq", "gptq"),
+    ("gguf", "gguf"),
+)
+
+
+def parse_quant_tag(model_name: str) -> str | None:
+    """Detect a canonical quantization tag from a local/quantized model identifier."""
+    low = model_name.lower()
+    for needle, tag in _QUANT_TAG_PATTERNS:
+        if needle in low:
+            return tag
+    return None
 
 # Reference USD / 1M token rate cards aligned with Artificial Analysis (14 labs, 65+ models).
 MODEL_RATE_CARD_USD: dict[str, tuple[float, float]] = {
