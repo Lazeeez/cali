@@ -146,7 +146,7 @@ export const BenchmarksPage: React.FC<BenchmarksPageProps> = ({ onOpenInStudio }
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="max-h-[700px] space-y-2 overflow-y-auto pr-1 lg:col-span-4">
+          <div className="relative z-0 max-h-[320px] space-y-2 overflow-x-hidden overflow-y-auto pr-1 lg:col-span-4 lg:max-h-[700px]">
             {filteredBugs.map((b, i) => {
               const selected = selectedBugIdx === i;
               return (

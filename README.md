@@ -46,15 +46,17 @@ cali sweep --contract cali.yaml --mode live \
 
 Without `--mode live`, `cali sweep` uses simulated models.
 
-**3. Read the result.**
+**3. Read, sign, and gate the result.**
 
 ```bash
-cali diff migration.calidiff.json     # what each confirmed regression looks like
-cali gate migration.calidiff.json     # exit code 1 unless a candidate passed
+cali diff migration.calidiff.json          # what each confirmed regression looks like
+cali gate migration.calidiff.json          # exit code 1 unless a candidate passed
+cali sign migration.calidiff.json --key-out cali.key  # Ed25519 sign + verify in CLI or Cali Studio
+cali pr-comment migration.calidiff.json    # sticky GitHub PR summary with regression traces
 cali export migration.calidiff.json --format pytest --out tests/test_migration.py
 ```
 
-The [usage guide](https://github.com/Lazeeez/cali/blob/main/docs/usage.md) covers other providers, the GitHub Action, signed certificates and every export format.
+The [usage guide](https://github.com/Lazeeez/cali/blob/main/docs/usage.md) covers all 20 providers (including local `vllm`, `ollama`, `llamacpp`, and `sglang`), the GitHub Action (or generate a workflow visually in [Cali Studio](https://lazeeez.github.io/cali/)), Ed25519 signed certificates (verified client-side via WebCrypto in Cali Studio), and every export format.
 
 ### What a verdict means
 
@@ -97,8 +99,7 @@ The two middle columns count confirmed regressions.
   does not mean a migration is safe.
 - **No false alarms** when a model was compared with itself on 30 contracts. The true rate could still be up to about
   9.5%.
-- **Only OpenAI models were tested live.** Cali can connect to 18 providers and to quantized models served by vLLM, but
-  there are no results for those yet.
+- **Only OpenAI models were tested live.** Cali can connect to 20 providers (including local `vllm`, `ollama`, `llamacpp`, and `sglang`), but there are no live hold-out results for those yet.
 
 [All results, costs and limits](https://github.com/Lazeeez/cali/blob/main/docs/results.md) · [Study protocol](https://github.com/Lazeeez/cali/blob/main/docs/paper_protocol.md) · [Raw runs](https://github.com/Lazeeez/cali/tree/main/runs)
 

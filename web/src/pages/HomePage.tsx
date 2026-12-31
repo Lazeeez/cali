@@ -134,7 +134,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         <div className="mx-auto max-w-3xl text-center">
           <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200/90 bg-white px-3.5 py-1 text-xs font-semibold text-zinc-700 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            Open-Source Differential Verifier · 18 Providers · 50+ Live Models
+            Open-Source Differential Verifier · 20 Providers · 50+ Live Models
           </div>
 
           <h1 className="mt-6 text-4xl font-extrabold leading-[1.06] tracking-[-0.03em] text-zinc-950 dark:text-white sm:text-6xl">
@@ -274,7 +274,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       {/* 2. Clean 12-Provider Ecosystem Strip */}
       <section className="space-y-4 text-center">
         <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500">
-          One unified CLI &amp; Studio across 18 providers &amp; 14 AI labs (aligned with Artificial Analysis)
+          One unified CLI &amp; Studio across 20 providers &amp; 14 AI labs (aligned with Artificial Analysis)
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2">
           {PROVIDERS.map((p) => (
