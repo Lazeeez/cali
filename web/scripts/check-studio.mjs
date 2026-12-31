@@ -6,6 +6,10 @@ import { chromium } from "playwright-core";
 import { preview } from "vite";
 
 const path = resolve(process.argv[2] ?? "../runs/cali_demo/demo_billing.calidiff.json");
+const entry = await readFile("dist/index.html", "utf8");
+for (const slug of ["studio", "examples", "benchmarks", "how-it-works", "research"]) {
+  assert.equal(await readFile(`dist/${slug}/index.html`, "utf8"), entry, slug);
+}
 const certificate = JSON.parse(await readFile(path, "utf8"));
 const expected = certificate.candidates.flatMap(candidate =>
   candidate.counterexamples.map(bug => ({
@@ -26,7 +30,8 @@ try {
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", route => new URL(route.request().url()).origin === origin
     ? route.continue() : route.abort());
-  await page.goto(origin + server.config.base + "studio");
+  const response = await page.goto(origin + server.config.base + "studio/");
+  assert.equal(response.status(), 200);
   await page.getByRole("button", { name: "Inspect Certificate" }).click();
   const input = page.locator('input[type="file"]');
   const upload = (name, obj) => input.setInputFiles({

@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useState } from "react";
 import { ArrowUpRight, Menu, Moon, Play, Sun, X } from "lucide-react";
 import { useTheme } from "./context/ThemeContext";
 import { HomePage, type RouteId } from "./pages/HomePage";
+import { PATH_ROUTES, ROUTE_PATHS } from "./routes";
 
 const HowItWorksPage = lazy(() =>
   import("./pages/HowItWorksPage").then((m) => ({ default: m.HowItWorksPage }))
@@ -18,25 +19,13 @@ const ResearchPage = lazy(() =>
 
 const BASE_PREFIX = (import.meta.env.BASE_URL || "/").replace(/\/+$/, "");
 
-const ROUTE_PATHS: Record<RouteId, string> = {
-  home: "/",
-  "how-it-works": "/how-it-works",
-  examples: "/examples",
-  studio: "/studio",
-  research: "/research",
-};
-
 function pathToRoute(pathname: string): RouteId {
   let clean = pathname;
   if (BASE_PREFIX && clean.startsWith(BASE_PREFIX)) {
     clean = clean.slice(BASE_PREFIX.length) || "/";
   }
   clean = clean.replace(/\/+$/, "") || "/";
-  if (clean === "/how-it-works") return "how-it-works";
-  if (clean === "/examples" || clean === "/benchmarks") return "examples";
-  if (clean === "/studio") return "studio";
-  if (clean === "/research") return "research";
-  return "home";
+  return PATH_ROUTES.get(clean) ?? "home";
 }
 
 function routeToFullPath(target: RouteId): string {
