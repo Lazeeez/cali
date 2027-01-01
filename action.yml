@@ -44,7 +44,7 @@ inputs:
     required: false
     default: "120000"
   max-usd:
-    description: "Hard USD circuit-breaker per candidate."
+    description: "USD stopping threshold per candidate. Completed calls can exceed it."
     required: false
     default: "0.40"
   confirm-k:
@@ -55,6 +55,10 @@ inputs:
     description: "Replicates allowed for suspects that fail only some of the time."
     required: false
     default: "30"
+  require-clean-screen:
+    description: "Mark unconfirmed screening hits inconclusive for manual review."
+    required: false
+    default: "false"
   signing-key:
     description: "Optional Ed25519 private key (PEM, from `cali keygen`) used to sign the certificate. Pass a secret."
     required: false
@@ -125,6 +129,7 @@ runs:
         MAX_USD: ${{ inputs.max-usd }}
         CONFIRM_K: ${{ inputs.confirm-k }}
         CONFIRM_MAX_K: ${{ inputs.confirm-max-k }}
+        REQUIRE_CLEAN_SCREEN: ${{ inputs.require-clean-screen }}
         CERTIFICATE: ${{ inputs.certificate-out }}
         CALI_SIGNING_KEY: ${{ inputs.signing-key }}
       run: |
@@ -143,6 +148,11 @@ runs:
         )
         [ -n "$CAND_URL" ] && sweep_args+=(--cand-url "$CAND_URL")
         [ -n "$GEN_MODEL" ] && sweep_args+=(--gen-model "$GEN_MODEL")
+        case "$REQUIRE_CLEAN_SCREEN" in
+          true) sweep_args+=(--require-clean-screen) ;;
+          false) ;;
+          *) echo "require-clean-screen must be true or false" >&2; exit 2 ;;
+        esac
         if [ -n "$PRICE" ]; then
           while IFS= read -r entry; do
             entry="${entry#"${entry%%[![:space:]]*}"}"

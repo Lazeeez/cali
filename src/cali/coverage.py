@@ -302,6 +302,33 @@ class CoverageTracker:
             self.cells[cell_id].confirmed_bugs += 1
 
     @property
+    def contract_coverage_ratio(self) -> float:
+        return sum(c.executions > 0 for c in self.cells.values()) / max(1, len(self.cells))
+
+    def unprobed_surfaces(self) -> list[str]:
+        executions, _, _, _ = self._surface_stats()
+        return sorted(s for s, count in executions.items() if not count)
+
+    def needs_exploration(self, minimum_pct: float) -> bool:
+        return self.coverage_ratio >= 1 and (
+            self.contract_coverage_ratio * 100 < minimum_pct or bool(self.unprobed_surfaces())
+        )
+
+    def select_sweep_cell(self, minimum_pct: float) -> CoverageCellStats:
+        # Reserve one in ten probes for a gated surface. A hit reactivates it.
+        # Complete the screen before concentrating on high-yield cells.
+        if self.scheduler == "adaptive":
+            missing = self.unprobed_surfaces()
+            probes = sum(c.executions for c in self.cells.values())
+            if missing and (self.coverage_ratio >= 1 or probes % 10 == 9):
+                return next(c for c in self.cells.values() if c.surface == missing[0])
+        if self.needs_exploration(minimum_pct):
+            for cell in self.cells.values():
+                if not cell.executions:
+                    return cell
+        return self.select_next_cell()
+
+    @property
     def coverage_ratio(self) -> float:
         active = self._active_cells()
         if not active:
@@ -318,6 +345,8 @@ class CoverageTracker:
             "active_cells": len(active),
             "covered_cells": covered,
             "coverage_pct": round(100.0 * self.coverage_ratio, 1),
+            "contract_coverage_pct": round(100.0 * self.contract_coverage_ratio, 1),
             "signaled_surfaces": sorted(self.signaled_surfaces),
             "pruned_surfaces": sorted(self.pruned_surfaces),
+            "unprobed_surfaces": self.unprobed_surfaces(),
         }

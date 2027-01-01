@@ -87,6 +87,19 @@ def test_pr_comment_cli_and_markdown(tmp_path: Path) -> None:
     assert out_md.read_text(encoding="utf-8") == md
 
 
+def test_local_provider_keys_are_optional_and_respect_overrides(monkeypatch) -> None:
+    from cali import cli
+
+    monkeypatch.setattr(cli, "_load_dotenv", lambda: None)
+    monkeypatch.delenv("CALI_API_KEY", raising=False)
+    for provider in ("vllm", "ollama", "llamacpp", "sglang"):
+        endpoint, variable = PROVIDER_ENDPOINTS[provider]
+        monkeypatch.delenv(variable, raising=False)
+        assert cli._resolve_api_key(endpoint, provider=provider) == "EMPTY"
+        monkeypatch.setenv(variable, "test-key")
+        assert cli._resolve_api_key(endpoint, provider=provider) == "test-key"
+
+
 def test_local_quantization_presets_and_tags() -> None:
     assert "llamacpp" in PROVIDER_ENDPOINTS
     assert "sglang" in PROVIDER_ENDPOINTS

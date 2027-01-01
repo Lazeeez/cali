@@ -41,7 +41,7 @@ from cali.eval_suite import (
     write_null_fdr_artifacts,
     write_study_artifacts,
 )
-from cali.exporters import export_certificate, render_pr_comment_markdown
+from cali.exporters import coverage_label, export_certificate, render_pr_comment_markdown
 from cali.killtest import run_killtest, verify_benchmark_manifest, write_killtest_artifacts
 from cali.oracle import check_contract_compliance
 from cali.runner import (
@@ -104,7 +104,7 @@ def _resolve_api_key(base_url: str, *, provider: str = "") -> str:
         key = os.environ.get(env_var) or os.environ.get("CALI_API_KEY") or ""
         if not key and prov == "gemini":
             key = os.environ.get("GOOGLE_API_KEY") or ""
-        if not key and prov not in ("vllm", "ollama"):
+        if not key and prov not in ("vllm", "ollama", "llamacpp", "sglang"):
             raise typer.BadParameter(
                 f"{env_var} (or CALI_API_KEY) is not set for provider '{prov}'."
             )
@@ -381,7 +381,10 @@ def sweep(
         30, help="Replicates allowed for suspects that fail only sometimes (set to confirm-k for a single look)."
     ),
     min_cases: int = typer.Option(MIN_VALID_CASES, help="Valid cases required before a candidate can pass."),
-    min_coverage: float = typer.Option(MIN_COVERAGE_PCT, help="Coverage %% required before a candidate can pass."),
+    min_coverage: float = typer.Option(MIN_COVERAGE_PCT, help="Full contract coverage %% required to pass."),
+    require_clean_screen: bool = typer.Option(
+        False, "--require-clean-screen", help="Require review when screening hits remain unconfirmed."
+    ),
     sign_key: Path | None = typer.Option(
         None, help="Ed25519 private key (PEM) used to sign the certificate. Defaults to $CALI_SIGNING_KEY."
     ),
@@ -473,6 +476,7 @@ def sweep(
         confirm_max_k=confirm_max_k,
         min_valid_cases=min_cases,
         min_coverage_pct=min_coverage,
+        require_clean_screen=require_clean_screen,
         enable_ddmin=not no_ddmin,
         rng_seed=seed,
     )
@@ -489,7 +493,7 @@ def sweep(
     table.add_column("Stage-1 95% UCB", justify="right")
     table.add_column("$/1k Tasks", justify="right")
     table.add_column("p95 (ms)", justify="right")
-    table.add_column("Cov%", justify="right")
+    table.add_column("Coverage", justify="right")
     table.add_column("Pareto")
 
     for c in cert["candidates"]:
@@ -501,7 +505,7 @@ def sweep(
             f"{c['regression_rate_ucb95'] * 100:.1f}%",
             f"${c['usd_per_1k_tasks']:.3f}",
             f"{c['p95_latency_ms']:.0f}",
-            f"{c['coverage_pct']:.1f}%",
+            coverage_label(c),
             "★" if c["pareto_optimal"] else "-",
         )
     console.print(table)
@@ -580,7 +584,7 @@ def _gate_summary(cert: dict, message: str) -> str:
             f"| {c.get('valid_cases', '?')} | {c['api_errors']} | {conf_ucb} "
             f"| {float(c['regression_rate_ucb95']) * 100:.1f}% "
             f"| ${float(c['usd_per_1k_tasks']):.3f} | {float(c['p95_latency_ms']):.0f} "
-            f"| {float(c['coverage_pct']):.1f}% | {notes} |"
+            f"| {coverage_label(c)} | {notes} |"
         )
     return "\n".join(lines) + "\n"
 

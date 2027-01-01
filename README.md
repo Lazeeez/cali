@@ -65,7 +65,29 @@ The [usage guide](https://github.com/Lazeeez/cali/blob/main/docs/usage.md) cover
 | `REGRESSIONS_DETECTED` | At least one regression was confirmed on fresh samples (false discovery rate held at 5% per candidate). |
 | `SAFE_RECOMMENDED` | The cheapest candidate with no confirmed regression and enough evidence. |
 | `PASS_WITH_UCB` | No confirmed regression and enough evidence, but not the cheapest. |
-| `INCONCLUSIVE` | Fewer than 10 usable cases, under 60% coverage, over 10% API errors, or suspects that could not be tested again. |
+| `INCONCLUSIVE` | Fewer than 10 usable cases, under 60% full-contract coverage, over 10% API errors, or suspects that could not be tested again. |
+
+New sweep certificates report both **contract coverage** (executed cells divided by all
+cells) and **active coverage** (executed cells divided by cells retained by the scheduler).
+For example, exercising 9 of 18 cells with 9 active gives 50% contract coverage and
+100% active coverage. The gate uses the full, unrounded fraction. If the active set
+is exhausted below the minimum, the scheduler probes remaining cells within the
+existing budget. The certificate preserves `coverage_pct` for active coverage and
+adds `contract_coverage_pct`, `covered_cells`, `active_cells` and `total_cells`.
+Older certificates retain their original reported coverage and verdict.
+
+Use `cali sweep --require-clean-screen` when even a single screening failure
+needs human review. A candidate with a screening hit and no confirmed regression
+then receives `INCONCLUSIVE`. Confirmed regressions keep their existing verdict.
+This option cannot catch a failure that never occurs during screening. Compare
+intermittent tool omissions with `python scripts/scheduler_audit.py --probability 0.2`
+and repeat with `--require-clean-screen` to measure the effect of this gate.
+
+Token and dollar budgets are stopping thresholds. Cali records actual usage
+after calls return, so the last calls can take a run over budget. For a local
+comparison, run `python scripts/scheduler_audit.py` with Cali installed. It
+reports detection, false alarms and token overruns for synthetic tool omissions
+on the held-out contracts. Use provider-side limits for strict spending controls.
 
 **A pass is not proof that two models behave the same.** Cali is good at finding frequent failures and poor at finding
 rare ones. In a simulation on one contract (100 sweeps per rate, 120,000-token budget):

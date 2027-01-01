@@ -144,6 +144,26 @@ def test_broken_candidate_never_displaces_a_healthy_one() -> None:
     assert decision.passed and decision.recommended == "healthy"
 
 
+def test_adaptive_sweep_enforces_the_contract_floor(monkeypatch) -> None:
+    from cali.coverage import CoverageTracker
+    from cali.exporters import render_pr_comment_markdown
+
+    cert = _sweep(_backend("healthy"), min_coverage_pct=60)
+    report = cert["candidates"][0]
+    assert report["covered_cells"] == 12 and report["total_cells"] == 18
+    assert "66.7% contract (12/18)" in render_pr_comment_markdown(cert)
+    assert gate_certificate(cert).passed
+
+    # Simulate a scheduler that never reaches a pruned cell despite enough valid calls.
+    monkeypatch.setattr(CoverageTracker, "select_sweep_cell", lambda tracker, _: tracker.select_next_cell())
+    limited = _sweep(_backend("healthy"), min_coverage_pct=60)
+    report = limited["candidates"][0]
+    assert report["valid_cases"] >= 10
+    assert report["coverage_pct"] == 100 and report["contract_coverage_pct"] == 50
+    assert report["verdict"] == "INCONCLUSIVE"
+    assert not gate_certificate(limited).passed
+
+
 def test_partial_api_errors_are_not_scored_as_regressions() -> None:
     cert = _sweep(_Failing(_backend("flaky-network"), error_rate=0.3, seed=3))
     cand = cert["candidates"][0]
@@ -263,3 +283,7 @@ def test_action_passes_inputs_through_the_environment() -> None:
     for step in action["runs"]["steps"]:
         assert "${{" not in step.get("run", ""), f"{step['name']} interpolates input into a shell script"
     assert action["inputs"]["fail-on-inconclusive"]["default"] == "true"
+    assert action["inputs"]["require-clean-screen"]["default"] == "false"
+    sweep = next(step for step in action["runs"]["steps"] if "sweep_args" in step.get("run", ""))
+    assert sweep["env"]["REQUIRE_CLEAN_SCREEN"] == "${{ inputs.require-clean-screen }}"
+    assert "true) sweep_args+=(--require-clean-screen)" in sweep["run"]

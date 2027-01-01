@@ -11,6 +11,17 @@ from typing import Any
 import yaml
 
 
+def coverage_label(candidate: dict[str, Any]) -> str:
+    active = float(candidate.get("coverage_pct", 0.0))
+    if candidate.get("contract_coverage_pct") is None:
+        return f"{active:.1f}%"
+    covered = int(candidate["covered_cells"])
+    return (
+        f"{float(candidate['contract_coverage_pct']):.1f}% contract ({covered}/{int(candidate['total_cells'])}), "
+        f"{active:.1f}% active ({covered}/{int(candidate['active_cells'])})"
+    )
+
+
 def _safe_docstring_text(val: Any) -> str:
     """Sanitize untrusted metadata before interpolating into a triple-quoted Python docstring."""
     return " ".join(str(val or "").splitlines()).replace("\\", "\\\\").replace('"', "'")
@@ -277,7 +288,7 @@ def export_html(cert: dict[str, Any], out_path: Path) -> Path:
             f"<td class='num'>{float(c.get('regression_rate_ucb95', 1.0)) * 100:.1f}%</td>"
             f"<td class='num'>${float(c.get('usd_per_1k_tasks', 0.0)):.3f}</td>"
             f"<td class='num'>{float(c.get('p95_latency_ms', 0.0)):.0f}ms</td>"
-            f"<td class='num'>{float(c.get('coverage_pct', 0.0)):.1f}%</td>"
+            f"<td class='num'>{coverage_label(c)}</td>"
             f"<td class='num'>{star}</td></tr>"
         )
 
@@ -401,12 +412,12 @@ def render_pr_comment_markdown(
         verdict = str(c.get("verdict", "INCONCLUSIVE"))
         bugs = int(c.get("confirmed_regression_count", 0))
         ucb = float(c.get("confirmed_regression_ucb95", 0.0)) * 100.0
-        cov = float(c.get("coverage_pct", 0.0))
+        cov = coverage_label(c)
         cost = float(c.get("usd_per_1k_tasks", 0.0))
         p95 = round(float(c.get("p95_latency_ms", 0.0)))
         name = c.get("candidate_name", "")
         lines.append(
-            f"| `{name}` | `{verdict}` | {bugs} | {ucb:.1f}% | {cov:.1f}% | ${cost:.3f} | {p95} ms |"
+            f"| `{name}` | `{verdict}` | {bugs} | {ucb:.1f}% | {cov} | ${cost:.3f} | {p95} ms |"
         )
     lines.extend(
         [

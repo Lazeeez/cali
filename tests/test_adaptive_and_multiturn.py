@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -85,6 +86,34 @@ def _make_contract(
 
 
 # --- Deliverable 1: Cali-Adaptive Two-Phase Bandit Scheduler ---
+
+
+def test_pruning_does_not_reduce_contract_evidence_floor() -> None:
+    from cali.exporters import coverage_label
+
+    tracker = CoverageTracker(load_contract(BILLING_CONTRACT), scheduler="adaptive")
+    for _ in range(9):
+        tracker.record_execution(tracker.select_sweep_cell(60).cell_id)
+    assert coverage_label(tracker.summary()) == "50.0% contract (9/18), 100.0% active (9/9)"
+    assert tracker.needs_exploration(60)
+    for _ in range(3):
+        cell = tracker.select_sweep_cell(60)
+        assert cell.executions == 0
+        assert cell.surface in tracker.unprobed_surfaces()
+        tracker.record_execution(cell.cell_id)
+    assert not tracker.needs_exploration(60)
+    assert not tracker.unprobed_surfaces()
+    assert tracker.summary()["contract_coverage_pct"] == 66.7
+
+
+def test_exploration_recovers_a_failure_on_a_gated_surface() -> None:
+    tracker = CoverageTracker(load_contract(BILLING_CONTRACT), scheduler="adaptive")
+    for _ in range(9):
+        tracker.record_execution(tracker.select_sweep_cell(40).cell_id)
+    probe = tracker.select_sweep_cell(40)
+    assert probe.surface in tracker.pruned_surfaces
+    tracker.record_execution(probe.cell_id, stage1_hit=True)
+    assert probe.surface not in tracker.pruned_surfaces
 
 
 def test_adaptive_preflight_hazard_mapping_and_pruning_summary() -> None:
@@ -253,6 +282,25 @@ def test_adaptive_beats_prose_only_and_ucb1_under_tight_budget_mixed_regressions
     assert "legacy_prompt" not in pruned
 
 
+def test_clean_screen_defers_review_without_changing_confirmation() -> None:
+    from cali.sweep import _assign_verdicts
+
+    candidate = SimpleNamespace(
+        candidate_name="test", stage1_hits=1, confirmed_regression_count=0,
+        unprobed_surfaces=[], valid_cases=20, total_cells=10, covered_cells=10,
+        stage1_cases_run=20, api_errors=0, unresolved_suspects=0,
+        usd_per_1k_tasks=1, p95_latency_ms=10,
+    )
+    _assign_verdicts([candidate])
+    assert candidate.verdict == "SAFE_RECOMMENDED"
+    _assign_verdicts([candidate], require_clean_screen=True)
+    assert candidate.verdict == "INCONCLUSIVE"
+    assert not candidate.pareto_optimal and "screening hit" in candidate.verdict_reasons[0]
+    candidate.confirmed_regression_count = 1
+    _assign_verdicts([candidate], require_clean_screen=True)
+    assert candidate.verdict == "REGRESSIONS_DETECTED"
+
+
 def test_cli_sweep_scheduler_flag(tmp_path: Path) -> None:
     out_adapt = tmp_path / "adapt.calidiff.json"
     res_ok = runner.invoke(
@@ -265,6 +313,7 @@ def test_cli_sweep_scheduler_flag(tmp_path: Path) -> None:
             "gpt-6.1-terra",
             "--scheduler",
             "ucb1",
+            "--require-clean-screen",
             "--budget-tokens",
             "20000",
             "--no-ddmin",
@@ -273,6 +322,7 @@ def test_cli_sweep_scheduler_flag(tmp_path: Path) -> None:
         ],
     )
     assert res_ok.exit_code == 0, res_ok.output
+    assert json.loads(out_adapt.read_text(encoding="utf-8"))["procedure"]["require_clean_screen"] is True
 
     res_bad = runner.invoke(
         app,

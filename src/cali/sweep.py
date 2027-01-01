@@ -84,18 +84,26 @@ class CandidateSweepResult:
     verdict_reasons: list[str] = field(default_factory=list)
     counterexamples: list[dict[str, Any]] = field(default_factory=list)
     pruned_surfaces: list[str] = field(default_factory=list)
+    covered_cells: int = 0
+    active_cells: int = 0
+    total_cells: int = 0
+    contract_coverage_pct: float | None = None
+    unprobed_surfaces: list[str] = field(default_factory=list)
 
 
 def _insufficient_evidence(c: CandidateSweepResult, *, min_valid_cases: int, min_coverage_pct: float) -> list[str]:
     """Reasons why "no confirmed regression" must not be read as a pass."""
     reasons: list[str] = []
+    if c.unprobed_surfaces:
+        reasons.append("no probes ran on " + ", ".join(c.unprobed_surfaces))
     if c.valid_cases < min_valid_cases:
         reasons.append(
             f"only {c.valid_cases} case(s) ran without errors and passed on the base model; "
             f"at least {min_valid_cases} are required"
         )
-    if c.coverage_pct < min_coverage_pct:
-        reasons.append(f"coverage is {c.coverage_pct:.1f}%; at least {min_coverage_pct:.1f}% is required")
+    coverage = 100 * c.covered_cells / c.total_cells if c.total_cells else c.coverage_pct
+    if coverage < min_coverage_pct:
+        reasons.append(f"contract coverage is {coverage:.1f}%, below the required {min_coverage_pct:.1f}%")
     if c.stage1_cases_run and c.api_errors / c.stage1_cases_run > MAX_API_ERROR_RATE:
         reasons.append(f"{c.api_errors} of {c.stage1_cases_run} cases failed with API errors")
     if c.unresolved_suspects:
@@ -108,6 +116,7 @@ def _insufficient_evidence(c: CandidateSweepResult, *, min_valid_cases: int, min
 def _assign_verdicts(
     candidates: list[CandidateSweepResult],
     *,
+    require_clean_screen: bool = False,
     min_valid_cases: int = MIN_VALID_CASES,
     min_coverage_pct: float = MIN_COVERAGE_PCT,
 ) -> None:
@@ -124,6 +133,10 @@ def _assign_verdicts(
         c.verdict_reasons = _insufficient_evidence(
             c, min_valid_cases=min_valid_cases, min_coverage_pct=min_coverage_pct
         )
+        if require_clean_screen and c.stage1_hits:
+            c.verdict_reasons.append(
+                f"{c.stage1_hits} unconfirmed screening hit(s) require review under the clean-screen policy"
+            )
         c.verdict = VERDICT_INCONCLUSIVE if c.verdict_reasons else VERDICT_PASS
 
     ranked = [c for c in candidates if c.verdict != VERDICT_INCONCLUSIVE]
@@ -216,6 +229,7 @@ def run_sweep(
     pilot_k: int = 4,
     min_valid_cases: int = MIN_VALID_CASES,
     min_coverage_pct: float = MIN_COVERAGE_PCT,
+    require_clean_screen: bool = False,
     enable_ddmin: bool = True,
     hybrid_scenarios_n: int = 10,
     rng_seed: int = 42,
@@ -280,13 +294,14 @@ def run_sweep(
                 stage1_cap = max(int(ledger.max_tokens * 0.35), ledger.max_tokens - confirm_reserve)
             if ledger.total_tokens >= stage1_cap:
                 break
-            if tracker.coverage_ratio >= 1.0 and not t2_queue and len(promoted) >= 5:
+            if (tracker.coverage_ratio >= 1.0 and not tracker.needs_exploration(min_coverage_pct)
+                    and not t2_queue and len(promoted) >= 5):
                 break
 
             if t2_queue and (iteration % 2 == 1 or tracker.coverage_ratio >= 1.0):
                 test_input = copy.deepcopy(t2_queue.pop(0))
             else:
-                cell = tracker.select_next_cell()
+                cell = tracker.select_sweep_cell(min_coverage_pct)
                 test_input = synthesize_case_for_cell(
                     contract, cell.cell_id, iteration, decoding_mode=decoding_mode, rng=rng
                 )
@@ -510,6 +525,10 @@ def run_sweep(
                 stage1_cases_run=stage1_cases_run,
                 stage1_hits=stage1_hits,
                 coverage_pct=float(tracker_summary["coverage_pct"]),
+                contract_coverage_pct=float(tracker_summary["contract_coverage_pct"]),
+                covered_cells=tracker_summary["covered_cells"],
+                active_cells=tracker_summary["active_cells"],
+                total_cells=tracker_summary["total_cells"],
                 api_errors=api_errors,
                 confirmed_regression_count=len(confirmed_entries),
                 confirmed_by_class=by_class,
@@ -526,10 +545,12 @@ def run_sweep(
                 unresolved_suspects=len(unresolved),
                 unconfirmed_suspects=suspects,
                 pruned_surfaces=list(tracker_summary["pruned_surfaces"]),
+                unprobed_surfaces=list(tracker_summary["unprobed_surfaces"]),
             )
         )
 
-    _assign_verdicts(cand_reports, min_valid_cases=min_valid_cases, min_coverage_pct=min_coverage_pct)
+    _assign_verdicts(cand_reports, min_valid_cases=min_valid_cases, min_coverage_pct=min_coverage_pct,
+                     require_clean_screen=require_clean_screen)
 
     cert: dict[str, Any] = {
         "schema_version": "calidiff/v1",
@@ -542,6 +563,7 @@ def run_sweep(
             "pilot_k": pilot_k,
             "min_valid_cases": min_valid_cases,
             "min_coverage_pct": min_coverage_pct,
+            "require_clean_screen": require_clean_screen,
             "fdr_scope": "per candidate",
         },
         "contract": {

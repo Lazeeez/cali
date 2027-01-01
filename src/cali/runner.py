@@ -40,7 +40,7 @@ def is_fatal_quota_error(err: str) -> bool:
 
 @dataclass
 class TokenLedger:
-    """Strict total-token and dollar spend ledger shared across discovery, generation & confirm."""
+    """Track usage across stages. Completed calls can exceed the stopping thresholds."""
 
     max_tokens: int = 100_000
     max_usd: float = 10.0
