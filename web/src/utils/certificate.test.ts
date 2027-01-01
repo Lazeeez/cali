@@ -15,6 +15,17 @@ const root = parseLossless(raw) as Map<string, LosslessNode>;
 const samples = root.get("sample_certificates") as Map<string, LosslessNode>[];
 const certs = (JSON.parse(raw) as { sample_certificates: CaliDiffCertificate[] }).sample_certificates;
 
+test("legacy certificates remain readable and new coverage denominators must agree", () => {
+  const cert = structuredClone(certs[0]);
+  readCertificate(JSON.stringify(cert));
+  Object.assign(cert.candidates[0], {
+    covered_cells: 9, active_cells: 9, total_cells: 18, coverage_pct: 100, contract_coverage_pct: 50,
+  });
+  readCertificate(JSON.stringify(cert));
+  cert.candidates[0].contract_coverage_pct = 100;
+  assert.throws(() => readCertificate(JSON.stringify(cert)), /consistent coverage/);
+});
+
 function pythonExecutable(): string {
   const venvWin = fileURLToPath(new URL("../../../.venv/Scripts/python.exe", import.meta.url));
   if (existsSync(venvWin)) return venvWin;

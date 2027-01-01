@@ -64,6 +64,8 @@ const certificate = record({
   candidates: list(record({
     candidate_name: text, verdict: text, verdict_reasons: optional(list(text)),
     usd_per_1k_tasks: number, usd_spend: number, p95_latency_ms: number, coverage_pct: number,
+    contract_coverage_pct: optional(number), covered_cells: optional(number),
+    active_cells: optional(number), total_cells: optional(number), pruned_surfaces: optional(list(text)),
     stage1_cases_run: number, confirmed_regression_count: number, regression_rate_ucb95: number,
     confirmed_regression_ucb95: optional(number), e_process_max: number, pareto_optimal: flag,
     counterexamples: list(counterexample),
@@ -77,6 +79,16 @@ export function readCertificate(raw: string) {
   const names = new Set<string>();
   for (const [index, candidate] of cert.candidates.entries()) {
     const name = candidate.candidate_name;
+    const { covered_cells: covered, active_cells: active, total_cells: total } = candidate;
+    if (candidate.contract_coverage_pct != null) {
+      if (covered == null || active == null || total == null ||
+          ![covered, active, total].every(Number.isSafeInteger) ||
+          covered < 0 || covered > active || active > total || total < 1 ||
+          Math.abs(100 * covered / total - candidate.contract_coverage_pct) > 0.050001 ||
+          Math.abs((active ? 100 * covered / active : 0) - candidate.coverage_pct) > 0.050001) {
+        invalid(`candidates[${index}].contract_coverage_pct`, "consistent coverage counts and percentages");
+      }
+    }
     if (!name.trim() || names.has(name)) invalid(`candidates[${index}].candidate_name`, "nonempty and unique");
     if (candidate.confirmed_regression_count !== candidate.counterexamples.length) {
       invalid(`candidates[${index}].confirmed_regression_count`, "equal to the number of counterexamples");

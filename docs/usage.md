@@ -98,7 +98,7 @@ your browser.
 ## Run it in GitHub Actions
 
 ```yaml
-- uses: Lazeeez/cali@main   # there is no release tag yet: pin a commit SHA in production
+- uses: Lazeeez/cali@99c7826dc31876a2d48d3eee2472be6ca51e5702
   with:
     contract: cali.yaml
     base-model: gpt-6.2-sol
@@ -108,6 +108,7 @@ your browser.
     OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
 
+Set `require-clean-screen` to `"true"` for manual review of unconfirmed screening hits.
 The step passes only if at least one candidate passed with enough evidence. To allow the other outcomes, set
 `fail-on-regression` or `fail-on-inconclusive` to `"false"`. All inputs are described in [action.yml](../action.yml).
 

@@ -341,10 +341,19 @@ export const CertificateView: React.FC<CertificateViewProps> = ({
               {activeCandidate && (
                 <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50 p-3 font-mono text-[11px] sm:grid-cols-4 dark:border-zinc-800 dark:bg-obsidian">
                   <div>
-                    <div className="text-zinc-500">Coverage</div>
+                    <div className="text-zinc-500">{activeCandidate.contract_coverage_pct == null ? "Reported coverage" : "Contract coverage"}</div>
                     <div className="text-sm font-bold text-blue-600 dark:text-blue-400">
-                      {activeCandidate.coverage_pct.toFixed(1)}%
+                      {(activeCandidate.contract_coverage_pct ?? activeCandidate.coverage_pct).toFixed(1)}%
+                      {activeCandidate.contract_coverage_pct != null && (
+                        <> ({activeCandidate.covered_cells}/{activeCandidate.total_cells})</>
+                      )}
                     </div>
+                    {activeCandidate.contract_coverage_pct != null && (
+                      <div>Active {activeCandidate.coverage_pct.toFixed(1)}% ({activeCandidate.covered_cells}/{activeCandidate.active_cells})</div>
+                    )}
+                    {!!activeCandidate.pruned_surfaces?.length && (
+                      <div className="break-words">Pruned {activeCandidate.pruned_surfaces.join(", ")}</div>
+                    )}
                   </div>
                   <div>
                     <div className="text-zinc-500">Confirmed 95% UCB</div>
@@ -387,7 +396,7 @@ export const CertificateView: React.FC<CertificateViewProps> = ({
                 <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 text-sm text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/15 dark:text-emerald-200">
                   <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                   No regressions confirmed across {activeCandidate.stage1_cases_run} Stage-1 probes (
-                  {activeCandidate.coverage_pct.toFixed(1)}% behavioral coverage; Stage-1 95% Clopper-Pearson UCB ={" "}
+                  {(activeCandidate.contract_coverage_pct ?? activeCandidate.coverage_pct).toFixed(1)}% {activeCandidate.contract_coverage_pct == null ? "reported" : "contract"} coverage, Stage-1 95% Clopper-Pearson UCB ={" "}
                   {(activeCandidate.regression_rate_ucb95 * 100).toFixed(1)}%
                   {activeCandidate.confirmed_regression_ucb95 != null
                     ? `, Confirmed 95% UCB = ${(activeCandidate.confirmed_regression_ucb95 * 100).toFixed(1)}%`

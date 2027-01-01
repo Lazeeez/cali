@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { CALI_ACTION } from "../actionRef";
 import {
   ArrowRight,
   Check,
@@ -163,7 +164,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Lazeeez/cali@v1
+      - uses: ${CALI_ACTION}
         with:
           contract: cali.yaml
           base-model: openai:gpt-6.2-sol

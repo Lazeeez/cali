@@ -99,6 +99,11 @@ export interface CandidateSweepResult {
   stage1_cases_run: number;
   stage1_hits: number;
   coverage_pct: number;
+  contract_coverage_pct?: number;
+  covered_cells?: number;
+  active_cells?: number;
+  total_cells?: number;
+  pruned_surfaces?: string[];
   api_errors: number;
   confirmed_regression_count: number;
   confirmed_by_class: Record<string, number>;

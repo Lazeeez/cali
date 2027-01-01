@@ -52,4 +52,6 @@ jobs:
         run: |
           python -m pip install ..
           python -m cali.cli demo --out-dir "$RUNNER_TEMP/cali-demo"
+          export CALI_TEMPLATE_OUTPUT="$RUNNER_TEMP/cali-demo/templates.json"
           npm run test:e2e -- "$RUNNER_TEMP/cali-demo/demo_billing.calidiff.json"
+          python ../scripts/check_studio_templates.py "$CALI_TEMPLATE_OUTPUT"
